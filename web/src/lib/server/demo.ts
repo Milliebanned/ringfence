@@ -330,7 +330,8 @@ export type DemoAction =
   | { type: "dispute"; claimId: number }
   | { type: "resolve"; claimId: number; award: string }
   | { type: "lapse"; claimId: number }
-  | { type: "release"; packageId: number };
+  | { type: "release"; packageId: number }
+  | { type: "sweep" };
 
 /** The two certificates of the demo story. Package ids: 0 Halden, 1 Sparks, 2 Coldline, 3 Wireworks. */
 const PERIODS: Record<1 | 2, { packageId: number; gross: bigint }[]> = {
@@ -350,7 +351,8 @@ const PERIODS: Record<1 | 2, { packageId: number; gross: bigint }[]> = {
   ],
 };
 
-const CREDITORS: Address = "0x000000000000000000000000000000000000dEaD";
+// Halden's "creditors" are the demo treasury, so the demo money is recycled rather than burned.
+const creditors = (): Address => treasury().address;
 
 function amountArg(s: string): bigint {
   if (!/^\d{1,12}$/.test(s)) throw new DemoError("Amount must be a whole number of demo dollars.");
@@ -380,6 +382,15 @@ export async function act(session: string, projectId: bigint, action: DemoAction
     case "submit": {
       const lines = PERIODS[action.period];
       if (!lines) throw new DemoError("Unknown period.");
+      // Idempotency: never stack a second certificate while one is still waiting, and never repeat a period.
+      const statuses = await Promise.all(
+        Array.from({ length: Number(project.certCount) }, (_, i) =>
+          pub.readContract({ ...R, functionName: "getCertificate", args: [projectId, i + 1] }).then(([c]) => Number(c.status)),
+        ),
+      );
+      if (statuses.some((st) => st === 1 || st === 2)) throw new DemoError("A certificate is already waiting for approval or payment.", 409);
+      const live = statuses.filter((st) => st === 1 || st === 2 || st === 3).length;
+      if (live >= action.period) throw new DemoError(`Certificate for period ${action.period} has already been submitted.`, 409);
       const note = keccak256(encodePacked(["string", "uint8"], ["Valuation, period", action.period]));
       return { hashes: [await send(acct(contractorNow), { ...R, functionName: "submitCertificate", args: [projectId, lines, note] })] };
     }
@@ -404,7 +415,7 @@ export async function act(session: string, projectId: bigint, action: DemoAction
       const hashes: Hex[] = [];
       const bal = await pub.readContract({ address: TUSD8, abi: erc20Abi, functionName: "balanceOf", args: [people.contractor] });
       if (bal > 0n) {
-        hashes.push(await send(acct("contractor"), { address: TUSD8, abi: erc20Abi, functionName: "transfer", args: [CREDITORS, bal] }));
+        hashes.push(await send(acct("contractor"), { address: TUSD8, abi: erc20Abi, functionName: "transfer", args: [creditors(), bal] }));
       }
       if (contractorNow === "contractor") {
         hashes.push(await send(acct("owner"), { ...R, functionName: "replaceContractor", args: [projectId, people.stepin] }));
@@ -443,6 +454,24 @@ export async function act(session: string, projectId: bigint, action: DemoAction
     case "release":
       // Anyone may release; the owner persona pays the gas so the subcontractor doesn't have to.
       return { hashes: [await send(acct("owner"), { ...R, functionName: "releaseRetention", args: [projectId, action.packageId] })] };
+    case "sweep": {
+      // Once every party has been paid in full, return each demo wallet's test tUSD8 to the treasury.
+      const pkgs = await pub.readContract({ ...R, functionName: "getPackages", args: [projectId] });
+      if (pkgs.some((k) => k.retentionHeld > 0n)) throw new DemoError("Retention is still held; finish the story first.", 409);
+      const t = treasury().address;
+      const sends = await Promise.all(
+        PERSONAS.map(async (p) => {
+          const a = people[p];
+          const [bal, gas] = await Promise.all([
+            pub.readContract({ address: TUSD8, abi: erc20Abi, functionName: "balanceOf", args: [a] }),
+            pub.getBalance({ address: a }),
+          ]);
+          if (bal === 0n || gas === 0n) return null;
+          return send(acct(p), { address: TUSD8, abi: erc20Abi, functionName: "transfer", args: [t, bal] }).catch(() => null);
+        }),
+      );
+      return { hashes: sends.filter((h): h is Hex => Boolean(h)) };
+    }
     default:
       throw new DemoError("Unknown action.");
   }

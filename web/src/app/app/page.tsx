@@ -22,7 +22,8 @@ function useMyProjects(who: Address | undefined) {
     staleTime: 30_000,
     queryFn: async () => {
       const latest = await client.getBlockNumber();
-      const from = net.deployBlock ?? latest - 20_000n;
+      const recent = latest > 30_000n ? latest - 30_000n : 0n;
+      const from = net.deployBlock && net.deployBlock > recent ? net.deployBlock : recent;
       const found = new Map<string, { id: bigint; name: string; role: string }>();
       for (let s = from; s <= latest; s += MAX_LOG_RANGE) {
         const e = s + MAX_LOG_RANGE - 1n > latest ? latest : s + MAX_LOG_RANGE - 1n;

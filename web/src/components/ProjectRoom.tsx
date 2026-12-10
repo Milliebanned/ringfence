@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useAccount, useWriteContract } from "wagmi";
+import { useAccount, useSignTypedData, useWriteContract } from "wagmi";
 import { maxUint256, type Address, type Hex } from "viem";
 import { erc20Abi } from "@aevum-kit/aevum";
 import { useNetwork } from "@/lib/network";
@@ -89,7 +89,8 @@ type Action =
   | { type: "dispute"; claimId: number }
   | { type: "resolve"; claimId: number; award: string }
   | { type: "lapse"; claimId: number }
-  | { type: "release"; packageId: number };
+  | { type: "release"; packageId: number }
+  | { type: "sweep" };
 
 interface Runner {
   busy: string | null;
@@ -251,8 +252,27 @@ function nextStep(s: ProjectState, d: DemoSession): Step {
 
 export function ProjectRoom({ id }: { id: bigint }) {
   const { net } = useNetwork();
-  const { data: s, error, refetch } = useProject(id);
-  const { data: timeline, refetch: refetchTimeline } = useTimeline(id);
+  const { data: fresh, error, refetch, dataUpdatedAt } = useProject(id);
+  // A real clock: the chain time from the last read plus the seconds since, so countdowns never freeze.
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => setTick((x) => x + 1), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const sinceRead = dataUpdatedAt ? Math.max(0, Math.floor((Date.now() - dataUpdatedAt) / 1000)) : 0;
+  const s = useMemo(() => (fresh ? { ...fresh, now: fresh.now + BigInt(sinceRead) } : undefined), [fresh, sinceRead]);
+  void tick;
+  const hints = useMemo(() => {
+    if (!fresh) return {};
+    const ts: bigint[] = [];
+    for (const c of fresh.certificates) ts.push(c.submittedAt, c.decidedAt);
+    for (const c of fresh.claims) ts.push(c.raisedAt, c.disputedAt);
+    if (fresh.project.completedAt) ts.push(fresh.project.completedAt + fresh.project.defectsPeriod);
+    const pos = ts.filter((t) => t > 0n);
+    if (!pos.length) return {};
+    return { firstTs: pos.reduce((a, b) => (a < b ? a : b)), lastTs: pos.reduce((a, b) => (a > b ? a : b)) };
+  }, [fresh]);
+  const { data: timeline, refetch: refetchTimeline } = useTimeline(id, hints);
   const [demo, setDemo] = useState<DemoSession | undefined>();
   useEffect(() => setDemo(demoFor(net.key, id.toString())), [net.key, id]);
   const runner = useRunner(() => {
@@ -291,6 +311,11 @@ export function ProjectRoom({ id }: { id: bigint }) {
         </div>
       </section>
 
+      {sinceRead > 20 && (
+        <div className="card stale" role="status">
+          Reconnecting to {net.label}… last update {sinceRead}s ago. Actions stay safe: nothing is sent twice.
+        </div>
+      )}
       {demo && <DemoGuide s={s} d={demo} runner={runner} money={money} />}
       {!demo && demoProject && (
         <section className="card info">
@@ -318,8 +343,31 @@ export function ProjectRoom({ id }: { id: bigint }) {
 function DemoGuide({ s, d, runner, money }: { s: ProjectState; d: DemoSession; runner: Runner; money: (v: bigint) => string }) {
   const step = nextStep(s, d);
   const [actor, setActor] = useState<Persona | "auto">("auto");
+  // After an action, keep the button locked until the chain shows a different next step (or 60 s pass).
+  const [pending, setPending] = useState<{ title: string; at: number } | null>(null);
+  const waiting = pending !== null && pending.title === step.title && Date.now() - pending.at < 60_000;
+  useEffect(() => {
+    if (pending && pending.title !== step.title) setPending(null);
+  }, [pending, step.title]);
+  // When the story is finished, hand the demo money back to the treasury once, so demos don't drain it.
+  useEffect(() => {
+    if (!step.done) return;
+    const key = `ringfence:swept:${d.network}:${d.projectId}`;
+    try {
+      if (localStorage.getItem(key)) return;
+      localStorage.setItem(key, "1");
+    } catch {
+      return;
+    }
+    demoAct(d, { type: "sweep" }).catch(() => undefined);
+  }, [step.done, d]);
   const current = actor === "auto" ? step.actor : actor;
-  const go = (a: Action, key: string) => runner.run(key, async () => (await demoAct(d, a)).hashes);
+  const go = (a: Action, key: string) =>
+    runner.run(key, async () => {
+      const out = (await demoAct(d, a)).hashes;
+      if (key === "guide") setPending({ title: step.title, at: Date.now() });
+      return out;
+    });
   const remaining = step.waitUntil ? step.waitUntil - s.now : 0n;
 
   return (
@@ -332,8 +380,8 @@ function DemoGuide({ s, d, runner, money }: { s: ProjectState; d: DemoSession; r
         </div>
         <div className="guide-cta">
           {step.action && (
-            <button className="btn big" disabled={Boolean(runner.busy)} onClick={() => go(step.action!, "guide")}>
-              {runner.busy === "guide" ? "Sending to Aevum…" : "Do it"}
+            <button className="btn big" disabled={Boolean(runner.busy) || waiting} onClick={() => go(step.action!, "guide")}>
+              {runner.busy === "guide" ? "Sending to Aevum…" : waiting ? "Confirming on Aevum…" : "Do it"}
             </button>
           )}
           {step.waitUntil && <span className="countdown num">{duration(remaining)}</span>}
@@ -437,6 +485,7 @@ function WalletPanel({ s, runner, money }: { s: ProjectState; runner: Runner; mo
   const { net } = useNetwork();
   const client = usePublic();
   const { writeContractAsync } = useWriteContract();
+  const { signTypedDataAsync } = useSignTypedData();
   const roles = rolesOf(s, address);
   const rf = net.ringfence!;
   const pid = s.project.id;
@@ -477,6 +526,39 @@ function WalletPanel({ s, runner, money }: { s: ProjectState; runner: Runner; mo
           if (allowance < c.total) out.push(await write("approve", [rf, maxUint256], TUSD8, erc20Abi));
           out.push(await write("fundCertificate", [pid, c.id, c.total]));
           return out;
+        }),
+      );
+      items.push(
+        btn(`g${c.id}`, `Pay #${c.id} without gas (sign only)`, async () => {
+          // EIP-3009: the client signs one authorization bound to this certificate; a relay submits it.
+          const nonce = await client.readContract({ address: rf, abi: ringfenceAbi, functionName: "fundingNonce", args: [pid, c.id] });
+          const validBefore = BigInt(Math.floor(Date.now() / 1000) + 3000);
+          const sig = await signTypedDataAsync({
+            domain: { name: "tUSD8", version: "2", chainId: net.chain.id, verifyingContract: TUSD8 },
+            types: {
+              ReceiveWithAuthorization: [
+                { name: "from", type: "address" },
+                { name: "to", type: "address" },
+                { name: "value", type: "uint256" },
+                { name: "validAfter", type: "uint256" },
+                { name: "validBefore", type: "uint256" },
+                { name: "nonce", type: "bytes32" },
+              ],
+            },
+            primaryType: "ReceiveWithAuthorization",
+            message: { from: address!, to: rf, value: c.total, validAfter: 0n, validBefore, nonce },
+          });
+          const r = `0x${sig.slice(2, 66)}`;
+          const sPart = `0x${sig.slice(66, 130)}`;
+          const v = parseInt(sig.slice(130, 132), 16);
+          const res = await fetch("/api/relay/fund", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ projectId: pid.toString(), certId: String(c.id), validAfter: "0", validBefore: validBefore.toString(), v: String(v), r, s: sPart }),
+          });
+          const j = await res.json();
+          if (!res.ok) throw new Error(j.error ?? `Relay failed (${res.status})`);
+          return [j.hash as Hex];
         }),
       );
     }

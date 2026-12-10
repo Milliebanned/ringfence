@@ -9,7 +9,7 @@ party, never on the main contractor's balance sheet, so a slow or insolvent cont
 Built for the [Aevum Builder Challenge #1](https://dorahacks.io/hackathon/qday) on QDay Aevum testnet (chain 44005), paying in tUSD8.
 
 - **Live app:** https://ringfence-ecru.vercel.app
-- **Try it with no wallet:** landing page → **Launch app** → **Guided demo** (`/app/demo`) plays every party; every click is a real Aevum transaction.
+- **Try it with no wallet:** landing page → **Launch app** → **Guided demo** (`/app/demo`) plays every party; every click is a real Aevum transaction, and each step locks until the chain confirms it. Finished demos return their test funds to the treasury.
 - **Attack lab:** on any project page, run eight real attacks (self-approval, over-certifying, underpaying, over-claiming, early release, a hidden tier-3 company…) simulated against the live contract; each shows the contract's own error.
 - **Contract on Aevum testnet (44005):** [`0xE64E8E42ed9c86E3c82aC0fA5A517F54957DE211`](https://explorer-test.qday.info/address/0xE64E8E42ed9c86E3c82aC0fA5A517F54957DE211) (block 5,338,113) · a full demo run's transactions are in [PROOF.md](PROOF.md)
 - **For judges:** [JUDGE.md](JUDGE.md) maps each judging criterion to this repo.
@@ -80,7 +80,7 @@ forge test --match-path 'test/fork/RingfenceFork*' --fork-url aevum       # full
 - Fuzz: whatever the amounts and retention rates, every unit the client pays is paid out or held.
 - Invariants (handler, 128,000 random calls per run, including a stranger trying every money-moving function): contract balance == `totalHeld`; `totalHeld` == sum of every package's retention; reserved ≤ held; everything the client paid is with payees, back with the client, or held.
 - Fork test against the real tUSD8 on Aevum: create → submit → approve → **signed EIP-3009 funding by a relayer** → completion → release.
-- **UI end-to-end** ([`web/e2e/demo-flow.mjs`](web/e2e/demo-flow.mjs)): a headless browser clicks through all 14 steps of the guided demo on Aevum testnet, from setup to the last retention release (~7 min). [`web/e2e/attack-lab.mjs`](web/e2e/attack-lab.mjs) runs every attack in the attack lab against a live project.
+- **UI end-to-end** ([`web/e2e/demo-flow.mjs`](web/e2e/demo-flow.mjs)): a headless browser clicks through all 14 steps of the guided demo on Aevum testnet, from setup to the last retention release (~7 min). [`web/e2e/attack-lab.mjs`](web/e2e/attack-lab.mjs) runs every attack in the attack lab against a live project. [`web/e2e/wallet-flow.mjs`](web/e2e/wallet-flow.mjs) runs wallet mode with real test wallets and pays a certificate by **signature only** through the gasless relay (client spends 0 gas; a replayed signature is refused).
 - CI runs the contract build, Shanghai check, unit/fuzz/invariant tests, fork tests, typecheck and the web build on every push.
 
 ## Run it locally
