@@ -3,7 +3,7 @@ import { act, DemoError, isSessionId, type DemoAction } from "@/lib/server/demo"
 import { explain } from "@/lib/errors";
 
 export const runtime = "nodejs";
-export const maxDuration = 120;
+export const maxDuration = 300;
 
 const TYPES = new Set([
   "submit", "approve", "reject", "fund", "bust", "complete", "raise", "accept", "dispute", "resolve", "lapse", "release", "sweep", "abandon",

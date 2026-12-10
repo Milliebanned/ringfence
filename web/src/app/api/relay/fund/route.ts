@@ -6,7 +6,7 @@ import { explain } from "@/lib/errors";
 import { privateKeyToAccount } from "viem/accounts";
 
 export const runtime = "nodejs";
-export const maxDuration = 120;
+export const maxDuration = 300;
 
 /**
  * Gasless certificate funding. The client signs an EIP-3009 ReceiveWithAuthorization for exactly one

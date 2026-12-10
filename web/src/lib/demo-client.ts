@@ -59,7 +59,14 @@ export async function demoAct(d: DemoSession, action: Record<string, unknown>): 
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ session: d.session, projectId: d.projectId, action }),
   });
-  const j = await r.json();
-  if (!r.ok) throw new Error(j.error ?? `Request failed (${r.status})`);
-  return j;
+  const text = await r.text();
+  let j: { error?: string; hashes?: Hex[] } | undefined;
+  try {
+    j = JSON.parse(text);
+  } catch {
+    // The host cut the request off (Aevum was slow). The transaction may still confirm; the page re-reads the chain.
+    throw new Error("Aevum testnet is slow right now. This step may still confirm in a moment; if the page doesn't move on, press the button again.");
+  }
+  if (!r.ok || !j?.hashes) throw new Error(j?.error ?? `Request failed (${r.status})`);
+  return j as { hashes: Hex[] };
 }
