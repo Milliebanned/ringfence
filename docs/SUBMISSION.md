@@ -6,7 +6,7 @@ Paste each block into the matching field. Links are live.
 Ringfence
 
 ## One-liner
-Construction payments the main contractor can't sit on: when the client pays, every party down to tier-2 subcontractors is paid in the same transaction, and retention stays ring-fenced in the project.
+Ringfence is a payment app for construction projects. When the client pays, it pays every contractor and subcontractor their share at the same time, and keeps each one's retention safe until it's due.
 
 ## Links
 - Live app: https://ringfence-ecru.vercel.app (guided demo, no wallet)
