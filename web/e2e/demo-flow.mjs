@@ -25,7 +25,7 @@ await p.waitForURL(/\/app\/p\/\d+/, { timeout: 240000 });
 log("project " + p.url());
 let lastStep = "";
 for (let i = 0; i < 40; i++) {
-  await p.waitForSelector(".guide h2", { timeout: 60000 });
+  await p.waitForSelector(".guide h2", { timeout: 180000 });
   const step = await p.locator(".guide .eyebrow").first().innerText();
   const title = await p.locator(".guide h2").first().innerText();
   if (await p.locator(".guide .chip.good").count()) { log("DONE: " + title); break; }

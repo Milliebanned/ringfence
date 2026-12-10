@@ -10,7 +10,11 @@ import { readProject, ringfenceAbi, type ProjectState } from "./ringfence";
 export function usePublic(): PublicClient {
   const { net } = useNetwork();
   return useMemo(
-    () => createPublicClient({ chain: net.chain, transport: http(net.chain.rpcUrls.default.http[0]) }) as PublicClient,
+    () =>
+      createPublicClient({
+        chain: net.chain,
+        transport: http(net.chain.rpcUrls.default.http[0], { retryCount: 4, retryDelay: 600, timeout: 20_000 }),
+      }) as PublicClient,
     [net],
   );
 }
@@ -24,6 +28,8 @@ export function useProject(id: bigint | undefined) {
     enabled: Boolean(net.ringfence && id),
     queryFn: () => readProject(client, net.ringfence!, id!),
     refetchInterval: 3_000,
+    retry: 6,
+    retryDelay: (n) => Math.min(1_000 * 2 ** n, 8_000),
   });
 }
 

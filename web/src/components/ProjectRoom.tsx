@@ -284,7 +284,14 @@ export function ProjectRoom({ id }: { id: bigint }) {
   const namer = useMemo(() => (s ? makeNamer(s, demoProject, demo) : () => undefined), [s, demoProject, demo]);
 
   if (!net.ringfence) return <div className="card">Ringfence isn&apos;t deployed on {net.label}.</div>;
-  if (error) return <div className="card bad">Couldn&apos;t load project #{id.toString()}: {explain(error)}</div>;
+  // Keep showing the last good data through RPC hiccups; only a project that never loaded shows the error.
+  if (!s && error) {
+    return (
+      <div className="card stale" role="status">
+        Can&apos;t reach {net.label} right now ({explain(error)}). Retrying automatically…
+      </div>
+    );
+  }
   if (!s) return <div className="card">Loading project #{id.toString()} from {net.label}…</div>;
 
   const phase = phaseOf(s);
