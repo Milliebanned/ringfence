@@ -13,7 +13,13 @@ const t0 = Date.now(); const log = (m) => console.log(`[${Math.round((Date.now()
 p.on("pageerror", (e) => console.log("PAGEERROR", e.message));
 await p.goto(base + "/app/demo", { waitUntil: "domcontentloaded", timeout: 90000 });
 await p.getByRole("button", { name: "Start a new demo project" }).waitFor({ timeout: 60000 });
-await p.getByRole("button", { name: "Start a new demo project" }).click();
+// Click once the page is interactive; if the first click landed before hydration, click again.
+for (let i = 0; i < 5; i++) {
+  await p.getByRole("button", { name: /Start a new demo project|Working/ }).click().catch(() => {});
+  const started = await p.waitForSelector("text=/Working|Building your project/", { timeout: 5000 }).then(() => true).catch(() => false);
+  if (started) break;
+  await p.waitForTimeout(2000);
+}
 await p.waitForTimeout(20000); await p.screenshot({ path: "e2e/shots/e2e_setup.png" });
 await p.waitForURL(/\/app\/p\/\d+/, { timeout: 240000 });
 log("project " + p.url());
