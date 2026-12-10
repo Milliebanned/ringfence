@@ -51,24 +51,11 @@ Solo builder.
 
 ---
 
-# Demo video script (3:00, demo-first)
+# Demo video (2:53, voice + captions)
 
-Record at 1440×900, browser zoom 110%, notifications off. Start a fresh demo project just before recording; speed up the setup and the defects-period wait in editing.
+Order (hackathon-skill demo-first template): cold open (one payment pays four companies) → the problem as Sparks Electrical lives it → three sources on screen (Siteline 2026: 92% floated payroll; Rabbet 2026: $437B a year; Cooling Post / BESA 2018: Carillion held ~£800m of retention) → the solution and how it's used → live demo on Aevum, with the money split first, then insolvency, the dispute and the release → before → after (sourced vs measured) → how it's built on Aevum → what's next and the link.
 
-| Time | On screen | Narration |
-|---|---|---|
-| 0:00–0:12 | Project page: press **Do it** on "The client pays $46,000"; the four parties light up as paid; open the explorer link | "One payment. Four companies paid. Same transaction. This is Ringfence, live on QDay Aevum." |
-| 0:12–0:35 | Landing hero (tier blocks, headline), then the figures section | "On a building site the client pays the contractor, who pays the electrician weeks later, who pays their sub later still. Late payment costs US construction $437 billion a year. 92% of subcontractors paid staff out of their own pocket while waiting." |
-| 0:35–0:50 | Insolvency section (Today vs Ringfence) | "And retention, 5% of every payment, sits on the contractor's books. When Carillion collapsed, it was holding about £800 million of it." |
-| 0:50–1:05 | Launch app → Guided demo → Start; the build log streams transactions | "Here's a hospital extension: a client, a main contractor, an independent certifier and three subcontractors two tiers deep. Every step is a real transaction." |
-| 1:05–1:35 | Certificate submitted → approved → paid; money tree and certificate table | "The contractor certifies what everyone earned. The certifier approves. The client pays once, and the contract pays every party directly, Wireworks included, the tier-2 sub. Retention stays ring-fenced, per party." |
-| 1:35–1:55 | **Halden goes bust**; the tree shows "replaced by Northgate"; retention unchanged | "Now the main contractor goes bust. Its wallet is emptied; the client brings in a new contractor. The subcontractors' retention hasn't moved, because the contractor never held it." |
-| 1:55–2:20 | Defect claim → dispute → certifier awards part | "After completion the client claims $1,200 for faulty sockets. It can only touch Sparks' own retention. Sparks disputes; the certifier awards $400. If nobody ruled, the claim would lapse back to Sparks." |
-| 2:20–2:35 | Countdown ends → release; "every party paid in full" | "When the defects period ends, anyone can release retention, and it can only go to its owner." |
-| 2:35–2:50 | Attack lab: Run all attacks, all blocked | "Try to cheat it: self-approval, overpaying yourself, underpaying, claiming too much, a hidden tier-three company. The live contract refuses every one." |
-| 2:50–3:00 | Landing final CTA + links | "No admin key. Tested with 128,000 random attack calls. Try it in three minutes, no wallet: ringfence-ecru.vercel.app." |
-
----
+Every app shot is a real run on Aevum testnet; chain waits are sped up with a visible speed badge.
 
 # Demo Day (live, 3–5 min) and Q&A
 
