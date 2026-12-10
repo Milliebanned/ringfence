@@ -1,0 +1,715 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { useAccount, useWriteContract } from "wagmi";
+import { maxUint256, type Address, type Hex } from "viem";
+import { erc20Abi } from "@aevum-kit/aevum";
+import { useNetwork } from "@/lib/network";
+import { usePublic, useProject, useTimeline, type TimelineItem } from "@/lib/useProject";
+import {
+  dollars,
+  duration,
+  fmt,
+  pct,
+  phaseOf,
+  retentionReleasableAt,
+  ringfenceAbi,
+  rolesOf,
+  short,
+  TUSD8,
+  type Certificate,
+  type Claim,
+  type Package,
+  type ProjectState,
+} from "@/lib/ringfence";
+import { demoAct, demoFor, nameOf, PERSONA_INFO, PERSONA_ORDER, type DemoSession, type Persona } from "@/lib/demo-client";
+import { explain } from "@/lib/errors";
+
+// ───────────── helpers ─────────────
+
+function useMoney(demo: boolean) {
+  return (v: bigint) => (demo ? dollars(v) : `${fmt(v)} tUSD8`);
+}
+
+function Tx({ hash, label }: { hash: Hex; label?: string }) {
+  const { net } = useNetwork();
+  if (!net.hasExplorer) return <span className="mono faint">{label ?? short(hash)}</span>;
+  return (
+    <a className="mono" href={`${net.chain.blockExplorers?.default.url}/tx/${hash}`} target="_blank" rel="noreferrer">
+      {label ?? short(hash)} ↗
+    </a>
+  );
+}
+
+function Addr({ a, demo }: { a: Address; demo?: DemoSession }) {
+  const { net } = useNetwork();
+  const name = nameOf(demo, a);
+  const text = name ? `${name}` : short(a);
+  if (!net.hasExplorer) return <span title={a}>{text}</span>;
+  return (
+    <a href={`${net.chain.blockExplorers?.default.url}/address/${a}`} target="_blank" rel="noreferrer" title={a}>
+      {text}
+    </a>
+  );
+}
+
+// ───────────── action plumbing (demo API or wallet) ─────────────
+
+type Action =
+  | { type: "submit"; period: 1 | 2 }
+  | { type: "approve"; certId: number }
+  | { type: "reject"; certId: number }
+  | { type: "fund"; certId: number }
+  | { type: "bust" }
+  | { type: "complete" }
+  | { type: "raise"; packageId: number; amount: string }
+  | { type: "accept"; claimId: number }
+  | { type: "dispute"; claimId: number }
+  | { type: "resolve"; claimId: number; award: string }
+  | { type: "lapse"; claimId: number }
+  | { type: "release"; packageId: number };
+
+interface Runner {
+  busy: string | null;
+  error: string | null;
+  last: Hex[];
+  run: (key: string, fn: () => Promise<Hex[]>) => Promise<void>;
+}
+
+function useRunner(onDone: () => void): Runner {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [last, setLast] = useState<Hex[]>([]);
+  return {
+    busy,
+    error,
+    last,
+    run: async (key, fn) => {
+      setBusy(key);
+      setError(null);
+      try {
+        const hashes = await fn();
+        setLast(hashes);
+        onDone();
+      } catch (e) {
+        setError(explain(e));
+      } finally {
+        setBusy(null);
+      }
+    },
+  };
+}
+
+// ───────────── the story guide (demo) ─────────────
+
+interface Step {
+  n: number;
+  actor: Persona;
+  title: string;
+  why: string;
+  action?: Action;
+  waitUntil?: bigint;
+  done?: boolean;
+}
+
+function nextStep(s: ProjectState, d: DemoSession): Step {
+  const certs = s.certificates;
+  const c1 = certs[0];
+  const c2 = certs.find((c) => c.id >= 2 && c.status !== "Rejected" && c.status !== "Withdrawn");
+  const busted = s.project.contractor.toLowerCase() === d.personas.stepin.toLowerCase();
+  const claim = s.claims[s.claims.length - 1];
+  const releasable = s.packages.filter((k) => k.retentionHeld - k.reserved > 0n);
+  const at = retentionReleasableAt(s.project);
+
+  if (!c1) {
+    return {
+      n: 1,
+      actor: "contractor",
+      title: "Halden submits payment certificate #1: $46,000",
+      why: "It lists what every party earned this month, down to Wireworks, the tier-2 sub working for Sparks.",
+      action: { type: "submit", period: 1 },
+    };
+  }
+  if (c1.status === "Submitted")
+    return {
+      n: 2,
+      actor: "certifier",
+      title: "The certifier approves certificate #1",
+      why: "An independent quantity surveyor checks the valuation, as on any real project.",
+      action: { type: "approve", certId: 1 },
+    };
+  if (c1.status === "Approved")
+    return {
+      n: 3,
+      actor: "owner",
+      title: "The client pays $46,000, and everyone is paid in that one transaction",
+      why: "Today Halden would get this money and pay Sparks 30–60 days later, and Sparks would pay Wireworks later still. Here nobody in the middle touches it.",
+      action: { type: "fund", certId: 1 },
+    };
+  if (!busted)
+    return {
+      n: 4,
+      actor: "contractor",
+      title: "Halden goes bust",
+      why: "Its wallet is emptied to creditors and the client brings in Northgate. Watch the subcontractors' retention: it doesn't move, because Halden never held it.",
+      action: { type: "bust" },
+    };
+  if (!c2)
+    return {
+      n: 5,
+      actor: "stepin",
+      title: "Northgate submits certificate #2: $52,000",
+      why: "The step-in contractor carries on. The same subcontractors are paid directly, with their history intact.",
+      action: { type: "submit", period: 2 },
+    };
+  if (c2.status === "Submitted")
+    return { n: 6, actor: "certifier", title: `The certifier approves certificate #${c2.id}`, why: "Same checks, new contractor.", action: { type: "approve", certId: c2.id } };
+  if (c2.status === "Approved")
+    return {
+      n: 7,
+      actor: "owner",
+      title: "The client pays $52,000: four parties paid again in one transaction",
+      why: "Retention keeps building up inside the project, per package.",
+      action: { type: "fund", certId: c2.id },
+    };
+  if (s.project.completedAt === 0n)
+    return {
+      n: 8,
+      actor: "certifier",
+      title: "The certifier certifies practical completion",
+      why: "The defects period starts (2 minutes in this demo; usually 6–12 months). Retention is released when it ends.",
+      action: { type: "complete" },
+    };
+  const sparksFree = s.packages[1] ? s.packages[1].retentionHeld - s.packages[1].reserved : 0n;
+  const claimAmt = sparksFree >= 1_200n ? 1_200n : (sparksFree * 7n) / 10n;
+  if (!claim && at !== null && s.now < at - 20n && claimAmt > 0n)
+    return {
+      n: 9,
+      actor: "owner",
+      title: `The client finds faulty sockets and claims ${dollars(claimAmt)} from Sparks' retention`,
+      why: "A claim can only reserve Sparks' own retention, never more, and never anyone else's.",
+      action: { type: "raise", packageId: 1, amount: claimAmt.toString() },
+    };
+  if (claim?.status === "Raised")
+    return {
+      n: 10,
+      actor: "sparks",
+      title: "Sparks disputes the claim",
+      why: "Sparks says only one circuit was faulty. The dispute goes to the independent certifier.",
+      action: { type: "dispute", claimId: claim.id },
+    };
+  if (claim?.status === "Disputed")
+    return {
+      n: 11,
+      actor: "certifier",
+      title: `The certifier awards the client ${dollars(claim.amount / 3n)} of the ${dollars(claim.amount)}`,
+      why: "The rest stays with Sparks. If the certifier never ruled, the claim would lapse back to Sparks: nobody can freeze money forever.",
+      action: { type: "resolve", claimId: claim.id, award: (claim.amount / 3n).toString() },
+    };
+  if (at !== null && s.now < at)
+    return {
+      n: 12,
+      actor: "owner",
+      title: "Defects period running",
+      why: "Nobody, not even the client, can take retention out early. It unlocks automatically.",
+      waitUntil: at,
+    };
+  if (releasable.length)
+    return {
+      n: 13,
+      actor: "owner",
+      title: `Release retention to ${releasable[0].name}`,
+      why: "Anyone can trigger it; the money can only go to the package's own payee.",
+      action: { type: "release", packageId: releasable[0].id },
+    };
+  return { n: 14, actor: "owner", title: "Done: every party has been paid in full", why: "", done: true };
+}
+
+// ───────────── main component ─────────────
+
+export function ProjectRoom({ id }: { id: bigint }) {
+  const { net } = useNetwork();
+  const { data: s, error, refetch } = useProject(id);
+  const { data: timeline, refetch: refetchTimeline } = useTimeline(id);
+  const [demo, setDemo] = useState<DemoSession | undefined>();
+  useEffect(() => setDemo(demoFor(net.key, id.toString())), [net.key, id]);
+  const runner = useRunner(() => {
+    refetch();
+    refetchTimeline();
+  });
+  const money = useMoney(Boolean(demo));
+
+  if (!net.ringfence) return <div className="card">Ringfence isn&apos;t deployed on {net.label}.</div>;
+  if (error) return <div className="card bad">Couldn&apos;t load project #{id.toString()}: {explain(error)}</div>;
+  if (!s) return <div className="card">Loading project #{id.toString()} from {net.label}…</div>;
+
+  const phase = phaseOf(s);
+  const at = retentionReleasableAt(s.project);
+  const owedOut = s.packages.reduce((a, k) => a + k.paid, 0n);
+
+  return (
+    <div className="stack">
+      <section className="page-head">
+        <div>
+          <p className="eyebrow">Project #{id.toString()} · {net.label}{demo ? " · demo" : ""}</p>
+          <h1>{s.project.name}</h1>
+          <p className="lede">
+            {phase === "building" && "Under construction. Certified money goes straight to every party; retention stays ring-fenced here."}
+            {phase === "defects" && at && <>Practically complete. Retention unlocks in <strong>{duration(at - s.now)}</strong>.</>}
+            {phase === "releasable" && "Defects period over. Anyone can release each party's remaining retention to them."}
+          </p>
+        </div>
+        <div className="fence-total">
+          <span className="fence-label">Ring-fenced in the project</span>
+          <span className="fence-value num">{money(s.heldInContract)}</span>
+          <span className="fence-foot">held by the contract, not by any contractor · {money(owedOut)} already paid out</span>
+        </div>
+      </section>
+
+      {demo && <DemoGuide s={s} d={demo} runner={runner} money={money} />}
+      {!demo && <WalletPanel s={s} runner={runner} money={money} />}
+
+      {runner.error && <div className="card bad" role="alert">{runner.error}</div>}
+
+      <MoneyTree s={s} demo={demo} money={money} />
+      <Certificates s={s} money={money} demo={demo} />
+      <Retention s={s} money={money} />
+      <Timeline items={timeline ?? []} demo={demo} money={money} />
+    </div>
+  );
+}
+
+// ───────────── demo guide ─────────────
+
+function DemoGuide({ s, d, runner, money }: { s: ProjectState; d: DemoSession; runner: Runner; money: (v: bigint) => string }) {
+  const step = nextStep(s, d);
+  const [actor, setActor] = useState<Persona | "auto">("auto");
+  const current = actor === "auto" ? step.actor : actor;
+  const go = (a: Action, key: string) => runner.run(key, async () => (await demoAct(d, a)).hashes);
+  const remaining = step.waitUntil ? step.waitUntil - s.now : 0n;
+
+  return (
+    <section className="card guide">
+      <div className="guide-head">
+        <div>
+          <p className="eyebrow">Step {step.n} of 14 · acting as {PERSONA_INFO[step.actor].name}</p>
+          <h2>{step.title}</h2>
+          {step.why && <p className="sub">{step.why}</p>}
+        </div>
+        <div className="guide-cta">
+          {step.action && (
+            <button className="btn big" disabled={Boolean(runner.busy)} onClick={() => go(step.action!, "guide")}>
+              {runner.busy === "guide" ? "Sending to Aevum…" : "Do it"}
+            </button>
+          )}
+          {step.waitUntil && <span className="countdown num">{duration(remaining)}</span>}
+          {step.done && <span className="chip good">All paid</span>}
+        </div>
+      </div>
+      {runner.last.length > 0 && (
+        <p className="sub">
+          Last transaction{runner.last.length > 1 ? "s" : ""}: {runner.last.map((h) => <Tx key={h} hash={h} />)}
+        </p>
+      )}
+      <details className="personas">
+        <summary>Act as anyone (every action is a real Aevum transaction)</summary>
+        <div className="persona-tabs" role="tablist">
+          {PERSONA_ORDER.map((p) => (
+            <button key={p} role="tab" aria-selected={current === p} className="tab" onClick={() => setActor(p)}>
+              <strong>{PERSONA_INFO[p].name}</strong>
+              <span>{PERSONA_INFO[p].role}</span>
+            </button>
+          ))}
+        </div>
+        <PersonaActions s={s} persona={current} onAct={go} busy={runner.busy} money={money} />
+      </details>
+    </section>
+  );
+}
+
+function PersonaActions({
+  s,
+  persona,
+  onAct,
+  busy,
+  money,
+}: {
+  s: ProjectState;
+  persona: Persona;
+  onAct: (a: Action, key: string) => void;
+  busy: string | null;
+  money: (v: bigint) => string;
+}) {
+  const btn = (label: string, a: Action, key: string) => (
+    <button key={key} className="btn ghost small" disabled={Boolean(busy)} onClick={() => onAct(a, key)}>
+      {busy === key ? "Sending…" : label}
+    </button>
+  );
+  const items: React.ReactNode[] = [];
+  const building = s.project.completedAt === 0n;
+  if ((persona === "contractor" || persona === "stepin") && building) {
+    items.push(btn("Submit certificate (period 1, $46,000)", { type: "submit", period: 1 }, "p1"));
+    items.push(btn("Submit certificate (period 2, $52,000)", { type: "submit", period: 2 }, "p2"));
+  }
+  if (persona === "contractor") items.push(btn("Go bust (empty wallet, client steps in)", { type: "bust" }, "bust"));
+  for (const c of s.certificates) {
+    if (persona === "certifier" && c.status === "Submitted") {
+      items.push(btn(`Approve #${c.id}`, { type: "approve", certId: c.id }, `a${c.id}`));
+      items.push(btn(`Reject #${c.id}`, { type: "reject", certId: c.id }, `r${c.id}`));
+    }
+    if (persona === "owner" && c.status === "Approved") items.push(btn(`Pay #${c.id} (${money(c.total)})`, { type: "fund", certId: c.id }, `f${c.id}`));
+  }
+  if (persona === "certifier" && building) items.push(btn("Certify practical completion", { type: "complete" }, "done"));
+  if (persona === "owner" && phaseOf(s) === "defects") {
+    for (const k of s.packages.filter((k) => k.retentionHeld - k.reserved > 0n)) {
+      const amt = ((k.retentionHeld - k.reserved) / 2n || 1n).toString();
+      items.push(btn(`Claim ${money(BigInt(amt))} from ${k.name}`, { type: "raise", packageId: k.id, amount: amt }, `cl${k.id}`));
+    }
+  }
+  for (const c of s.claims) {
+    const k = s.packages[c.packageId];
+    const mine =
+      (persona === "sparks" && k.name.startsWith("Sparks")) ||
+      (persona === "wireworks" && k.name.startsWith("Wire")) ||
+      (persona === "coldline" && k.name.startsWith("Cold")) ||
+      (persona === "contractor" && k.id === 0);
+    if (mine && c.status === "Raised") {
+      items.push(btn(`Accept claim #${c.id}`, { type: "accept", claimId: c.id }, `ac${c.id}`));
+      items.push(btn(`Dispute claim #${c.id}`, { type: "dispute", claimId: c.id }, `di${c.id}`));
+    }
+    if (persona === "certifier" && c.status === "Disputed") {
+      items.push(btn(`Award nothing on #${c.id}`, { type: "resolve", claimId: c.id, award: "0" }, `rz${c.id}`));
+      items.push(btn(`Award all on #${c.id}`, { type: "resolve", claimId: c.id, award: c.amount.toString() }, `ra${c.id}`));
+    }
+    const start = c.status === "Raised" ? c.raisedAt : c.status === "Disputed" ? c.disputedAt : null;
+    if (start !== null && s.now >= start + s.project.claimWindow) items.push(btn(`Lapse claim #${c.id}`, { type: "lapse", claimId: c.id }, `la${c.id}`));
+  }
+  if (phaseOf(s) === "releasable") {
+    for (const k of s.packages.filter((k) => k.retentionHeld - k.reserved > 0n)) {
+      items.push(btn(`Release ${money(k.retentionHeld - k.reserved)} to ${k.name}`, { type: "release", packageId: k.id }, `rel${k.id}`));
+    }
+  }
+  return (
+    <div className="actions">
+      {items.length ? items : <p className="sub">Nothing for {PERSONA_INFO[persona].name} to do right now.</p>}
+    </div>
+  );
+}
+
+// ───────────── wallet mode ─────────────
+
+function WalletPanel({ s, runner, money }: { s: ProjectState; runner: Runner; money: (v: bigint) => string }) {
+  const { address, isConnected } = useAccount();
+  const { net } = useNetwork();
+  const client = usePublic();
+  const { writeContractAsync } = useWriteContract();
+  const roles = rolesOf(s, address);
+  const rf = net.ringfence!;
+  const pid = s.project.id;
+
+  const write = async (functionName: string, args: readonly unknown[], address_: Address = rf, abi: readonly unknown[] = ringfenceAbi) => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const hash = await writeContractAsync({ address: address_, abi: abi as any, functionName, args } as any);
+    await client.waitForTransactionReceipt({ hash });
+    return hash;
+  };
+  const go = (key: string, fn: () => Promise<Hex[]>) => runner.run(key, fn);
+  const btn = (key: string, label: string, fn: () => Promise<Hex[]>) => (
+    <button key={key} className="btn ghost small" disabled={Boolean(runner.busy)} onClick={() => go(key, fn)}>
+      {runner.busy === key ? "Confirm in wallet…" : label}
+    </button>
+  );
+
+  if (!isConnected) {
+    return (
+      <section className="card info">
+        <h2>Viewing as a visitor</h2>
+        <p className="sub">Connect the wallet of a party on this project to see your actions, or try the guided demo with no wallet.</p>
+        <Link className="btn" href="/demo">Try the demo, no wallet</Link>
+      </section>
+    );
+  }
+  const items: React.ReactNode[] = [];
+  const has = (r: string) => roles.some((x) => x.role === r);
+  for (const c of s.certificates) {
+    if (has("certifier") && c.status === "Submitted") {
+      items.push(btn(`ap${c.id}`, `Approve #${c.id}`, async () => [await write("approveCertificate", [pid, c.id])]));
+    }
+    if (has("owner") && c.status === "Approved") {
+      items.push(
+        btn(`f${c.id}`, `Pay #${c.id} (${money(c.total)})`, async () => {
+          const out: Hex[] = [];
+          const allowance = await client.readContract({ address: TUSD8, abi: erc20Abi, functionName: "allowance", args: [address!, rf] });
+          if (allowance < c.total) out.push(await write("approve", [rf, maxUint256], TUSD8, erc20Abi));
+          out.push(await write("fundCertificate", [pid, c.id, c.total]));
+          return out;
+        }),
+      );
+    }
+  }
+  if (has("certifier") && s.project.completedAt === 0n) items.push(btn("cc", "Certify practical completion", async () => [await write("certifyCompletion", [pid])]));
+  for (const c of s.claims) {
+    const k = s.packages[c.packageId];
+    if (k.payee.toLowerCase() === address?.toLowerCase() && c.status === "Raised") {
+      items.push(btn(`ac${c.id}`, `Accept claim #${c.id}`, async () => [await write("acceptDefect", [pid, c.id])]));
+      items.push(btn(`di${c.id}`, `Dispute claim #${c.id}`, async () => [await write("disputeDefect", [pid, c.id])]));
+    }
+    if (has("certifier") && c.status === "Disputed") {
+      items.push(btn(`rz${c.id}`, `Award nothing on #${c.id}`, async () => [await write("resolveDefect", [pid, c.id, 0n])]));
+      items.push(btn(`ra${c.id}`, `Award all on #${c.id}`, async () => [await write("resolveDefect", [pid, c.id, c.amount])]));
+    }
+  }
+  if (phaseOf(s) === "releasable") {
+    for (const k of s.packages.filter((k) => k.retentionHeld - k.reserved > 0n)) {
+      items.push(btn(`rel${k.id}`, `Release ${money(k.retentionHeld - k.reserved)} to ${k.name}`, async () => [await write("releaseRetention", [pid, k.id])]));
+    }
+  }
+  return (
+    <section className="card">
+      <h2>Your actions</h2>
+      <p className="sub">
+        You are:{" "}
+        {roles.length
+          ? roles.map((r) => (r.role === "payee" ? `payee of ${r.packages.map((i) => s.packages[i].name).join(", ")}` : r.role)).join(" · ")
+          : "not a party on this project"}
+        {has("contractor") && (
+          <>
+            {" "}· Submit certificates and add packages from <Link href={`/p/${pid}/manage`}>Manage</Link>.
+          </>
+        )}
+      </p>
+      <div className="actions">{items.length ? items : <span className="sub">Nothing to do right now.</span>}</div>
+      {runner.last.length > 0 && <p className="sub">Last: {runner.last.map((h) => <Tx key={h} hash={h} />)}</p>}
+    </section>
+  );
+}
+
+// ───────────── money tree ─────────────
+
+function MoneyTree({ s, demo, money }: { s: ProjectState; demo?: DemoSession; money: (v: bigint) => string }) {
+  const root = s.packages[0];
+  const tier1 = s.packages.filter((k) => k.tier === 1);
+  return (
+    <section className="card">
+      <h2>Who has been paid</h2>
+      <p className="sub">Every party is paid by the contract directly. Retention for each party is held here, per party.</p>
+      <div className="tree">
+        <PackageCard k={root} s={s} demo={demo} money={money} />
+        <div className="tree-children">
+          {tier1.map((k) => (
+            <div key={k.id} className="tree-branch">
+              <PackageCard k={k} s={s} demo={demo} money={money} />
+              <div className="tree-children">
+                {s.packages
+                  .filter((c) => c.tier === 2 && c.parent === k.id)
+                  .map((c) => (
+                    <PackageCard key={c.id} k={c} s={s} demo={demo} money={money} />
+                  ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function PackageCard({ k, s, demo, money }: { k: Package; s: ProjectState; demo?: DemoSession; money: (v: bigint) => string }) {
+  const pctDone = k.contractSum > 0n ? Number((k.certified * 1000n) / k.contractSum) / 10 : 0;
+  const tierLabel = k.tier === 0 ? "Main contractor" : `Tier ${k.tier}`;
+  return (
+    <article className={`pkg tier-${k.tier}`}>
+      <header>
+        <span className="chip">{tierLabel}</span>
+        <h3>{k.id === 0 ? (nameOf(demo, k.payee) ?? "Main contractor") : k.name}</h3>
+      </header>
+      <dl className="pkg-kv">
+        <dt>Paid directly</dt>
+        <dd className="num good-text">{money(k.paid)}</dd>
+        <dt>Ring-fenced retention ({pct(k.retentionBps)})</dt>
+        <dd className="num">
+          {money(k.retentionHeld)}
+          {k.reserved > 0n && <span className="warn-text"> ({money(k.reserved)} under claim)</span>}
+        </dd>
+        <dt>Certified / contract</dt>
+        <dd className="num">
+          {money(k.certified)} / {money(k.contractSum)}
+        </dd>
+      </dl>
+      <div className="bar" aria-label={`${pctDone}% certified`}>
+        <span style={{ width: `${Math.min(100, pctDone)}%` }} />
+      </div>
+      <p className="pkg-payee">
+        Paid to <Addr a={k.payee} demo={demo} />
+        {k.id === 0 && s.project.contractor.toLowerCase() !== k.payee.toLowerCase() && (
+          <span className="chip warn">replaced by <Addr a={s.project.contractor} demo={demo} /></span>
+        )}
+      </p>
+    </article>
+  );
+}
+
+// ───────────── certificates ─────────────
+
+function Certificates({ s, money, demo }: { s: ProjectState; money: (v: bigint) => string; demo?: DemoSession }) {
+  if (!s.certificates.length) return null;
+  return (
+    <section className="card">
+      <h2>Payment certificates</h2>
+      <p className="sub">What each party earned, and exactly how the client&apos;s payment splits. Sub-subcontractors are carved out of their parent&apos;s line, never added twice.</p>
+      <div className="stack">
+        {[...s.certificates].reverse().map((c) => (
+          <CertificateView key={c.id} c={c} s={s} money={money} demo={demo} />
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function CertificateView({ c, s, money, demo }: { c: Certificate; s: ProjectState; money: (v: bigint) => string; demo?: DemoSession }) {
+  const tone = c.status === "Paid" ? "good" : c.status === "Rejected" || c.status === "Withdrawn" ? "bad" : "warn";
+  return (
+    <div className="cert">
+      <div className="cert-head">
+        <h3>Certificate #{c.id}</h3>
+        <span className={`chip ${tone}`}>{c.status}</span>
+        <span className="num cert-total">{money(c.total)}</span>
+      </div>
+      <div className="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Party</th>
+              <th>Certified</th>
+              <th>Own share</th>
+              <th>{c.status === "Paid" ? "Paid now" : "Will be paid"}</th>
+              <th>Retention held</th>
+            </tr>
+          </thead>
+          <tbody>
+            {c.lines.map((l, i) => {
+              const k = s.packages[l.packageId];
+              return (
+                <tr key={l.packageId}>
+                  <td>
+                    <span className={`indent t${k.tier}`}>{k.id === 0 ? (nameOf(demo, k.payee) ?? "Main contractor") : k.name}</span>
+                  </td>
+                  <td className="num">{money(l.gross)}</td>
+                  <td className="num">{money(c.ownShare[i])}</td>
+                  <td className="num good-text">{money(c.net[i])}</td>
+                  <td className="num">{money(c.retention[i])}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+// ───────────── retention & claims ─────────────
+
+function Retention({ s, money }: { s: ProjectState; money: (v: bigint) => string }) {
+  const at = retentionReleasableAt(s.project);
+  if (at === null && !s.claims.length) return null;
+  return (
+    <section className="card">
+      <h2>Defects and retention</h2>
+      <p className="sub">
+        {at !== null && s.now < at && <>Retention unlocks in {duration(at - s.now)}. Until then the client can raise claims, capped at each party&apos;s own retention.</>}
+        {at !== null && s.now >= at && "Defects period over. Unclaimed retention can be released to each party by anyone."}
+      </p>
+      {s.claims.length > 0 && (
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Claim</th>
+                <th>Against</th>
+                <th>Claimed</th>
+                <th>Status</th>
+                <th>Awarded to client</th>
+              </tr>
+            </thead>
+            <tbody>
+              {s.claims.map((c: Claim) => (
+                <tr key={c.id}>
+                  <td>#{c.id}</td>
+                  <td>{s.packages[c.packageId].name}</td>
+                  <td className="num">{money(c.amount)}</td>
+                  <td>
+                    <span className={`chip ${c.status === "Raised" || c.status === "Disputed" ? "warn" : "good"}`}>{c.status}</span>
+                  </td>
+                  <td className="num">{c.status === "Accepted" || c.status === "Resolved" ? money(c.awarded) : "–"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+// ───────────── timeline ─────────────
+
+function describe(i: TimelineItem, s: { money: (v: bigint) => string; demo?: DemoSession }): string {
+  const a = i.args as Record<string, unknown>;
+  const m = (k: string) => s.money(a[k] as bigint);
+  const who = (k: string) => nameOf(s.demo, a[k] as string) ?? short(a[k] as string);
+  switch (i.name) {
+    case "ProjectCreated":
+      return `Project created by ${who("owner")}`;
+    case "PackageAdded":
+      return `Package added: ${a.name} (tier ${a.tier}, ${m("contractSum")})`;
+    case "CertificateSubmitted":
+      return `Certificate #${a.certId} submitted: ${m("total")}`;
+    case "CertificateApproved":
+      return `Certificate #${a.certId} approved by the certifier`;
+    case "CertificateRejected":
+      return `Certificate #${a.certId} rejected`;
+    case "CertificateFunded":
+      return `Client paid certificate #${a.certId}: ${m("total")}`;
+    case "Paid":
+      return `  → ${who("payee")} received ${m("net")}, ${m("retention")} ring-fenced`;
+    case "CompletionCertified":
+      return "Practical completion certified; defects period started";
+    case "ContractorReplaced":
+      return `Contractor replaced: ${who("oldContractor")} → ${who("newContractor")}`;
+    case "DefectRaised":
+      return `Defect claim #${a.claimId} raised: ${m("amount")}`;
+    case "DefectAccepted":
+      return `Claim #${a.claimId} accepted: ${m("amount")} to the client`;
+    case "DefectDisputed":
+      return `Claim #${a.claimId} disputed`;
+    case "DefectResolved":
+      return `Claim #${a.claimId} ruled: ${m("awarded")} to the client, ${m("returned")} stays with the subcontractor`;
+    case "DefectLapsed":
+      return `Claim #${a.claimId} lapsed: ${m("returned")} stays with the subcontractor`;
+    case "RetentionReleased":
+      return `Retention released to ${who("payee")}: ${m("amount")}`;
+    default:
+      return i.name;
+  }
+}
+
+function Timeline({ items, demo, money }: { items: TimelineItem[]; demo?: DemoSession; money: (v: bigint) => string }) {
+  const rows = useMemo(() => [...items].reverse(), [items]);
+  if (!rows.length) return null;
+  return (
+    <section className="card">
+      <h2>On-chain record</h2>
+      <p className="sub">Every step above, read back from Aevum. Each line links to its transaction.</p>
+      <ol className="timeline">
+        {rows.map((i) => (
+          <li key={`${i.hash}-${i.logIndex}`} className={i.name === "Paid" ? "sub-row" : ""}>
+            <span>{describe(i, { money, demo })}</span>
+            <Tx hash={i.hash} />
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
