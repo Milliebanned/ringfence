@@ -6,7 +6,7 @@ party, never on the main contractor's balance sheet, so a slow or insolvent cont
 
 Built for the [Aevum Builder Challenge #1](https://dorahacks.io/hackathon/qday) on QDay Aevum testnet (chain 44005), paying in tUSD8.
 
-- **Live app:** _to be added after deploy_
+- **Live app:** https://ringfence-ecru.vercel.app
 - **Try it with no wallet:** `/demo` plays every party; every click is a real Aevum transaction.
 - **Contract on Aevum testnet (44005):** [`0xE64E8E42ed9c86E3c82aC0fA5A517F54957DE211`](https://explorer-test.qday.info/address/0xE64E8E42ed9c86E3c82aC0fA5A517F54957DE211) (block 5,338,113) · a full demo run's transactions are in [PROOF.md](PROOF.md)
 - **For judges:** [JUDGE.md](JUDGE.md) maps each judging criterion to this repo.

@@ -4,7 +4,7 @@
 is paid in that same transaction, and each party's retention stays in the project, so no contractor can sit on it, spend it
 or lose it in insolvency.
 
-**Fastest way to see it (about 4 minutes, no wallet):** open the live app → **Try the demo** → press **Do it** on each step.
+**Fastest way to see it (about 4 minutes, no wallet):** open https://ringfence-ecru.vercel.app → **Try the demo** → press **Do it** on each step.
 Every click is a real transaction on Aevum testnet; the "On-chain record" at the bottom links each one to the explorer.
 
 | # | Criterion (points) | Where to look |
