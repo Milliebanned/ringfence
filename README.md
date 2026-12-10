@@ -18,10 +18,10 @@ Built for the [Aevum Builder Challenge #1](https://dorahacks.io/hackathon/qday) 
 
 | | Source |
 |---|---|
-| Late payment costs US construction **$437B a year** | [Rabbet 2026](https://wrenews.com/rabbet-construction-payment-delays-437-billion-2026-report) |
+| Late payment costs US construction **$437B a year** | [Rabbet 2026](https://www.prnewswire.com/news-releases/slow-payments-cost-us-construction-an-estimated-437-billion-a-year-rabbet-report-finds-302953812.html) |
 | **92%** of subcontractors paid staff out of their own pockets last year while waiting to be paid | [Siteline 2026](https://www.siteline.com/blog/92-percent-of-subcontractors-floated-payroll-last-year-new-siteline-report-finds) |
 | 1 in 5 subcontractors wait **6+ months** for final payment and retention | Siteline 2026 |
-| Carillion's collapse left about **£800m** of subcontractors' retention unrecoverable | [Pinsent Masons](https://www.pinsentmasons.com/out-law/analysis/abolition-retentions-uk-construction-unintended-consequences) |
+| Carillion was holding about **£800m** of subcontractors' retention when it collapsed | [Cooling Post (BESA), 2018](https://www.coolingpost.com/uk-news/carillion-holding-800m-retentions/) · [Construction News, 2019](https://www.constructionnews.co.uk/contractors/carillion/how-carillions-collapse-shook-the-industry-16-01-2019/) |
 | Ring-fenced UK project bank accounts paid subs in **15–18 days instead of 64**, and protected them when Carillion fell | [Constructing Excellence](https://constructingexcellence.org.uk/research-shows-project-bank-accounts-making-inroads-into-construction-payment-abuse/) |
 | Queensland **paused** its project trust accounts in 2025 over the admin burden of running them through banks and auditors | [Xact Accounting](https://xactaccounting.com.au/resources/queensland-trust-account-rollout-paused/) |
 
@@ -29,7 +29,7 @@ Ring-fencing works; doing it with trust deeds, banks and auditors is too expensi
 of the money.
 
 **Who it's for:** the owner of a 10–20-person electrical or mechanical subcontractor working tier 1 or tier 2 on a commercial
-build, who today waits 51–96 days to be paid and carries 5–10% retention for months or years.
+build, who today waits 56 days on average to be paid ([Billd, 2025](https://www.prnewswire.com/news-releases/2025-national-subcontractor-market-report-reveals-substantial-disparity-in-profit-among-subcontractors-302429593.html)) and carries 5–10% retention for months or years.
 
 ## How it works
 

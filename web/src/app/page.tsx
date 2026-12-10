@@ -6,10 +6,10 @@ const REPO = "https://github.com/Milliebanned/ringfence";
 const CONTRACT = "0xE64E8E42ed9c86E3c82aC0fA5A517F54957DE211";
 
 const metrics = [
-  { n: "$437B", t: "a year: what late payment costs US construction", s: "Rabbet, 2026", href: "https://wrenews.com/rabbet-construction-payment-delays-437-billion-2026-report" },
+  { n: "$437B", t: "a year: what late payment costs US construction", s: "Rabbet, 2026", href: "https://www.prnewswire.com/news-releases/slow-payments-cost-us-construction-an-estimated-437-billion-a-year-rabbet-report-finds-302953812.html" },
   { n: "92%", t: "of subcontractors paid staff out of their own pocket while waiting to be paid", s: "Siteline, 2026", href: "https://www.siteline.com/blog/92-percent-of-subcontractors-floated-payroll-last-year-new-siteline-report-finds" },
-  { n: "£800M", t: "of subcontractors' retention lost when Carillion collapsed", s: "Pinsent Masons", href: "https://www.pinsentmasons.com/out-law/analysis/abolition-retentions-uk-construction-unintended-consequences" },
-  { n: "51–96", t: "days a subcontractor waits after submitting a pay application", s: "Billd 2025 · Siteline", href: "https://www.corpay.com/resources/blog/subcontractor-payment-timeline" },
+  { n: "£800M", t: "of subcontractors' retention Carillion was holding when it collapsed", s: "BESA via Cooling Post, 2018", href: "https://www.coolingpost.com/uk-news/carillion-holding-800m-retentions/" },
+  { n: "56", t: "days on average a subcontractor waits to be paid", s: "Billd, 2025", href: "https://www.prnewswire.com/news-releases/2025-national-subcontractor-market-report-reveals-substantial-disparity-in-profit-among-subcontractors-302429593.html" },
 ];
 
 const steps = [
@@ -136,7 +136,7 @@ export default function Landing() {
           alt="An electrician in a hard hat and work gloves wiring a panel on a building site"
           w={1600}
           h={686}
-          caption="The electrician who did the work is paid 51–96 days later, if the main contractor is still solvent."
+          caption="The electrician who did the work waits 56 days on average to be paid, if the main contractor is still solvent."
           credit="Emmanuel Ikwuegbu"
         />
         <div className="rf-metrics">

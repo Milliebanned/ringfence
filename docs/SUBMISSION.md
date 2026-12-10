@@ -21,13 +21,13 @@ Decentralized Payments (also fits "another business payment tool")
 
 ## Description
 
-**The problem.** On a building site, money flows down a chain: client → main contractor → subcontractor → their subcontractor. Every link can hold it, and 5–10% of each payment is held back as "retention" on the main contractor's books. Late payment costs US construction $437B a year (Rabbet 2026); 92% of subcontractors paid their own staff out of pocket last year while waiting (Siteline 2026). When the UK's Carillion collapsed, about £800m of subcontractors' retention became unrecoverable. Ring-fenced project bank accounts fix this (subs paid in 15–18 days instead of 64, protected from insolvency), but they need trust deeds, banks and auditors; Queensland paused its version in 2025 over the admin burden.
+**The problem.** On a building site, money flows down a chain: client → main contractor → subcontractor → their subcontractor. Every link can hold it, and 5–10% of each payment is held back as "retention" on the main contractor's books. Late payment costs US construction $437B a year (Rabbet 2026); 92% of subcontractors paid their own staff out of pocket last year while waiting (Siteline 2026). When the UK's Carillion collapsed, it was holding about £800m of subcontractors' retention (BESA, reported by Cooling Post and Construction News). Ring-fenced project bank accounts fix this (subs paid in 15–18 days instead of 64, protected from insolvency), but they need trust deeds, banks and auditors; Queensland paused its version in 2025 over the admin burden.
 
-**Who it's for.** The owner of a 10–20-person electrical or mechanical subcontractor, tier 1 or 2, who waits 51–96 days to be paid and carries retention for months or years.
+**Who it's for.** The owner of a 10–20-person electrical or mechanical subcontractor, tier 1 or 2, who waits 56 days on average to be paid (Billd 2025) and carries retention for months or years.
 
 **What it does.** The contractor submits a payment certificate listing what every party earned, sub-subcontractors included. An independent certifier approves it. When the client pays the exact total, the Ringfence contract pays every party its own share directly in that same transaction, and holds each party's retention per party. Defect claims are capped at a party's own retention and lapse if nobody rules. After the defects period anyone can release retention, and it can only go to its owner. If the main contractor goes bust, the client appoints a step-in contractor and nothing changes for the subcontractors.
 
-**Before → after.** Paid 51–96 days after the work → paid in the client's transaction. Retention on the contractor's books, lost in insolvency → ring-fenced per party, released automatically.
+**Before → after.** Paid 56 days after the work on average (Billd 2025) → paid in the client's transaction. Retention on the contractor's books, lost in insolvency → ring-fenced per party, released automatically.
 
 ## How it's built (technical quality & platform integration)
 - `Ringfence.sol` on Aevum testnet, paying in tUSD8. No owner, admin, pause or upgrade; SafeERC20; nonReentrant; Shanghai-safe bytecode.
@@ -59,7 +59,7 @@ Record at 1440×900, browser zoom 110%, notifications off. Start a fresh demo pr
 |---|---|---|
 | 0:00–0:12 | Project page: press **Do it** on "The client pays $46,000"; the four parties light up as paid; open the explorer link | "One payment. Four companies paid. Same transaction. This is Ringfence, live on QDay Aevum." |
 | 0:12–0:35 | Landing hero (tier blocks, headline), then the figures section | "On a building site the client pays the contractor, who pays the electrician weeks later, who pays their sub later still. Late payment costs US construction $437 billion a year. 92% of subcontractors paid staff out of their own pocket while waiting." |
-| 0:35–0:50 | Insolvency section (Today vs Ringfence) | "And retention, 5% of every payment, sits on the contractor's books. When Carillion collapsed, subcontractors lost £800 million of it." |
+| 0:35–0:50 | Insolvency section (Today vs Ringfence) | "And retention, 5% of every payment, sits on the contractor's books. When Carillion collapsed, it was holding about £800 million of it." |
 | 0:50–1:05 | Launch app → Guided demo → Start; the build log streams transactions | "Here's a hospital extension: a client, a main contractor, an independent certifier and three subcontractors two tiers deep. Every step is a real transaction." |
 | 1:05–1:35 | Certificate submitted → approved → paid; money tree and certificate table | "The contractor certifies what everyone earned. The certifier approves. The client pays once, and the contract pays every party directly, Wireworks included, the tier-2 sub. Retention stays ring-fenced, per party." |
 | 1:35–1:55 | **Halden goes bust**; the tree shows "replaced by Northgate"; retention unchanged | "Now the main contractor goes bust. Its wallet is emptied; the client brings in a new contractor. The subcontractors' retention hasn't moved, because the contractor never held it." |
