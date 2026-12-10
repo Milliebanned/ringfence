@@ -152,3 +152,33 @@
 .rf-foot a { color: var(--paper-2); }
 
 .rf a:focus-visible, .rf .rf-btn:focus-visible { outline: 2px solid var(--mint); outline-offset: 3px; }
+
+/* ───── photography ───── */
+.rf-photo { margin: 0; position: relative; }
+.rf-photo img { display: block; width: 100%; height: auto; max-width: 100%; }
+.rf-photo figcaption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 24px; padding-top: 12px; font-size: 13.5px; color: var(--paper-3); }
+.rf-cap { color: var(--paper-2); max-width: 70ch; }
+.rf-credit { font-size: 12px; }
+.rf-band { margin: 40px 0 8px; }
+.rf-band img { aspect-ratio: 16 / 7; object-fit: cover; }
+
+.rf-how { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 30%); gap: 48px; align-items: start; }
+.rf-how .rf-steps li { grid-template-columns: 64px minmax(0, 0.9fr) minmax(0, 1.1fr); gap: 10px 28px; }
+.rf-side { position: sticky; top: 32px; margin-top: 30px; }
+.rf-side img { aspect-ratio: 4 / 5; object-fit: cover; }
+@media (max-width: 960px) {
+  .rf-how { grid-template-columns: 1fr; }
+  .rf-side { position: static; max-width: 520px; }
+}
+
+.rf-why-wrap { display: grid; grid-template-columns: minmax(200px, 22%) minmax(0, 1fr); gap: 40px; align-items: start; }
+.rf-side-small { position: static; margin-top: 30px; }
+@media (max-width: 860px) { .rf-why-wrap { grid-template-columns: 1fr; } .rf-side-small { max-width: 320px; } }
+
+.rf-final { position: relative; overflow: hidden; }
+.rf-final-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 70% 40%; opacity: 0.85; }
+.rf-final::before { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(2, 64, 58, 0.97) 0%, rgba(2, 64, 58, 0.9) 38%, rgba(2, 64, 58, 0.35) 72%, rgba(2, 64, 58, 0.15) 100%); z-index: 1; }
+@media (max-width: 760px) { .rf-final::before { background: rgba(2, 64, 58, 0.82); } }
+.rf-final > *:not(.rf-final-bg) { position: relative; z-index: 2; }
+.rf-final-credit { margin-top: 48px; font-size: 12px; color: var(--paper-3); }
+@media (max-width: 640px) { .rf-band img { aspect-ratio: 4 / 3; } }

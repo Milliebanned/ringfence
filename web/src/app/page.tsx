@@ -28,6 +28,18 @@ const guarantees = [
   ["The books balance", "Invariant tests make hundreds of thousands of random calls and check every unit is accounted for."],
 ];
 
+function Photo({ src, alt, w, h, caption, credit, className = "" }: { src: string; alt: string; w: number; h: number; caption?: string; credit: string; className?: string }) {
+  return (
+    <figure className={`rf-photo ${className}`}>
+      <img src={src} alt={alt} width={w} height={h} loading="lazy" decoding="async" />
+      <figcaption>
+        {caption && <span className="rf-cap">{caption}</span>}
+        <span className="rf-credit">Photo: {credit} / Unsplash</span>
+      </figcaption>
+    </figure>
+  );
+}
+
 function Arrow() {
   return (
     <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
@@ -118,6 +130,15 @@ export default function Landing() {
             of every payment is held back as retention on the main contractor&apos;s books.
           </p>
         </div>
+        <Photo
+          className="rf-band"
+          src="/photos/site-worker.webp"
+          alt="An electrician in a hard hat and work gloves wiring a panel on a building site"
+          w={1600}
+          h={686}
+          caption="The electrician who did the work is paid 51–96 days later, if the main contractor is still solvent."
+          credit="Emmanuel Ikwuegbu"
+        />
         <div className="rf-metrics">
           {metrics.map((m) => (
             <a key={m.n} href={m.href} target="_blank" rel="noreferrer" className="rf-metric">
@@ -135,6 +156,7 @@ export default function Landing() {
           <h2>How it works</h2>
           <p>One contract on Aevum. The rules below are all there is.</p>
         </div>
+        <div className="rf-how">
         <ol className="rf-steps">
           {steps.map((s) => (
             <li key={s.n}>
@@ -144,6 +166,16 @@ export default function Landing() {
             </li>
           ))}
         </ol>
+        <Photo
+          className="rf-side"
+          src="/photos/site-busy.webp"
+          alt="Aerial view of a busy building site with tower cranes, red formwork and many trades at work"
+          w={800}
+          h={1000}
+          caption="One site, a dozen trades. One payment pays them all."
+          credit="Gab Audiovisuel"
+        />
+        </div>
       </section>
 
       <section id="insolvency" className="rf-section">
@@ -152,6 +184,15 @@ export default function Landing() {
           <h2>When the main contractor goes bust</h2>
           <p>With Ringfence the main contractor never holds a subcontractor&apos;s money, so its collapse changes nothing for them.</p>
         </div>
+        <Photo
+          className="rf-band"
+          src="/photos/site-formwork.webp"
+          alt="A construction site under a stormy sky: formwork, stacked props and scaffolding, no one working"
+          w={1600}
+          h={702}
+          caption="When the main contractor fails, the site stops and the subcontractors queue as unsecured creditors."
+          credit="Jan Huber"
+        />
         <div className="rf-compare">
           <div>
             <h3>Today</h3>
@@ -194,14 +235,25 @@ export default function Landing() {
           <h2>Why now</h2>
           <p>Ring-fencing works. Running it through banks, trust deeds and auditors doesn&apos;t.</p>
         </div>
+        <div className="rf-why-wrap">
+        <Photo
+          className="rf-side rf-side-small"
+          src="/photos/site-tower.webp"
+          alt="A tower under construction with a crane on top against a cloudy sky"
+          w={720}
+          h={900}
+          credit="David Maier"
+        />
         <div className="rf-why">
           <p><strong>UK, March 2026.</strong> The government announced it intends to ban cash retentions after Carillion, ISG and Buckingham.</p>
           <p><strong>UK project bank accounts</strong> paid subcontractors in 15–18 days instead of 64 and protected them when Carillion fell.</p>
           <p><strong>Queensland, 2025.</strong> Paused its project trust accounts over the cost of administering them.</p>
         </div>
+        </div>
       </section>
 
       <section className="rf-final">
+        <img className="rf-final-bg" src="/photos/site-cranes.webp" alt="" width={1800} height={900} loading="lazy" decoding="async" />
         <h2>
           Play every party.
           <br />
@@ -215,6 +267,7 @@ export default function Landing() {
           <Link className="rf-textlink" href="/app">Open the app</Link>
         </div>
         <p className="rf-final-note">No wallet needed. Every step is a real transaction on Aevum testnet.</p>
+        <p className="rf-final-credit">Photo: Timur Seyfelmlyukov / Unsplash</p>
       </section>
 
       <footer className="rf-foot">

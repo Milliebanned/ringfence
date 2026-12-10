@@ -116,6 +116,8 @@ make dev                                      # http://localhost:3000
 
 ## Credits and licences
 
+Photographs on the landing page are from [Unsplash](https://unsplash.com) under the [Unsplash License](https://unsplash.com/license), resized and colour-graded: Emmanuel Ikwuegbu ([electrician](https://unsplash.com/photos/_2AlIm-F6pw)), Gab Audiovisuel ([site, Nantes](https://unsplash.com/photos/hhXTjR9RrqY)), Jan Huber ([site, Bubikon](https://unsplash.com/photos/kO8f82u73Es)), David Maier ([tower crane](https://unsplash.com/photos/zwvs7RRCp8E)), Timur Seyfelmlyukov ([cranes, Lisbon](https://unsplash.com/photos/_Yvc7TlKQSU)). The hero's tier blocks are drawn in code.
+
 Based on the [Aevum Starter Kit](https://github.com/qday-io/aevum-starter-kit) (MIT, PQA Labs): chain config, tUSD8 helpers,
 Next.js/wagmi/RainbowKit scaffolding and the Shanghai opcode check. Third-party licences are listed in [NOTICE.md](NOTICE.md).
 Ringfence's contract, tests, demo server and pages were written during the build window. MIT licensed, see [LICENSE](LICENSE).
