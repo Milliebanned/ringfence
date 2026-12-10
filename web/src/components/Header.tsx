@@ -9,10 +9,9 @@ import { GitHubIcon } from "./Icons";
 import { useNetwork } from "@/lib/network";
 
 const links = [
-  { href: "/", label: "Home" },
-  { href: "/demo", label: "Demo" },
-  { href: "/new", label: "New project" },
-  { href: "/how", label: "How it works" },
+  { href: "/app", label: "Dashboard" },
+  { href: "/app/demo", label: "Guided demo" },
+  { href: "/app/new", label: "New project" },
 ];
 
 export function Header() {
@@ -25,13 +24,14 @@ export function Header() {
     <>
       <header className="topbar">
         <div className="shell">
-          <Link href="/" className="brand">
+          <Link href="/" className="brand" title="Back to the Ringfence homepage">
             <span className="brand-mark ring" aria-hidden="true" />
             <span className="brand-name">Ringfence</span>
+            <span className="brand-tag">App</span>
           </Link>
           <nav className="nav" aria-label="Main">
             {links.map((l) => {
-              const active = l.href === "/" ? pathname === "/" : pathname.startsWith(l.href);
+              const active = l.href === "/app" ? pathname === "/app" : pathname.startsWith(l.href);
               return (
                 <Link key={l.href} href={l.href} aria-current={active ? "page" : undefined}>
                   {l.label}

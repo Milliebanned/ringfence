@@ -1,5 +1,4 @@
-import { NextResponse } from "next/server";
-import { checkStartLimit, DemoError, startDemo } from "@/lib/server/demo";
+import { checkStartLimit, DemoError, startDemo, type DemoEvent } from "@/lib/server/demo";
 import { explain } from "@/lib/errors";
 
 export const runtime = "nodejs";
@@ -11,15 +10,25 @@ function clientIp(req: Request): string {
   return v.split(",")[0].trim();
 }
 
-/** Create a fresh demo project with its own set of demo wallets. Every step is a real transaction. */
+/**
+ * Create a fresh demo project with its own set of demo wallets. Every step is a real transaction.
+ * Streams newline-delimited JSON events so the page can show each transaction as it confirms.
+ */
 export async function POST(req: Request) {
-  try {
-    checkStartLimit(clientIp(req));
-    const out = await startDemo();
-    return NextResponse.json(out);
-  } catch (e) {
-    const status = e instanceof DemoError ? e.status : 500;
-    console.error("[demo/start]", e);
-    return NextResponse.json({ error: e instanceof DemoError ? e.message : explain(e) }, { status });
-  }
+  const enc = new TextEncoder();
+  const stream = new ReadableStream({
+    async start(controller) {
+      const send = (e: DemoEvent) => controller.enqueue(enc.encode(JSON.stringify(e) + "\n"));
+      try {
+        checkStartLimit(clientIp(req));
+        await startDemo(send);
+      } catch (e) {
+        console.error("[demo/start]", e);
+        send({ type: "error", error: e instanceof DemoError ? e.message : explain(e) });
+      } finally {
+        controller.close();
+      }
+    },
+  });
+  return new Response(stream, { headers: { "content-type": "application/x-ndjson", "cache-control": "no-store" } });
 }

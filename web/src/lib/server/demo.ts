@@ -189,13 +189,23 @@ export interface DemoStart {
   txs: { label: string; hash: Hex }[];
 }
 
-export async function startDemo(): Promise<DemoStart> {
+export type DemoEvent =
+  | { type: "round"; n: number; label: string }
+  | { type: "tx"; label: string; hash: Hex }
+  | { type: "done"; result: DemoStart }
+  | { type: "error"; error: string };
+
+export async function startDemo(emit: (e: DemoEvent) => void = () => {}): Promise<DemoStart> {
   const { pub, rf } = clients();
   const session = newSessionId();
   const people = personaAddresses(session);
   const acct = (p: Persona) => personaAccount(session, p);
   const t = treasury();
   const txs: { label: string; hash: Hex }[] = [];
+  const push = (label: string, hash: Hex) => {
+    txs.push({ label, hash });
+    emit({ type: "tx", label, hash });
+  };
 
   const [gasBal, tokBal] = await Promise.all([
     pub.getBalance({ address: t.address }),
@@ -217,12 +227,14 @@ export async function startDemo(): Promise<DemoStart> {
   const value = calls.reduce((s, c) => s + c.value, 0n);
 
   // Round 1: gas for all 7 parties (one Multicall3 transaction) + the client's tUSD8.
+  emit({ type: "round", n: 1, label: "Funding the seven demo parties" });
   const r1 = await sendBatch(t, [
     { address: MULTICALL3, abi: multicall3Abi, functionName: "aggregate3Value", args: [calls], value },
     { address: TUSD8, abi: erc20Abi, functionName: "transfer", args: [people.owner, OWNER_TUSD8] },
   ]);
-  txs.push({ label: "Treasury tops up gas for 7 demo parties", hash: r1[0].hash });
-  txs.push({ label: "Treasury funds the client with 0.12 tUSD8 (≈ $120,000 at demo scale)", hash: r1[1].hash });
+  push("Treasury tops up gas for 7 demo parties", r1[0].hash);
+  push("Treasury funds the client with 0.12 tUSD8 (≈ $120,000 at demo scale)", r1[1].hash);
+  emit({ type: "round", n: 2, label: "The client creates the project" });
 
   // Round 2: the client creates the project (Halden's own package: $20,000, 5% retention)
   // and lets Ringfence collect approved certificates.
@@ -231,32 +243,36 @@ export async function startDemo(): Promise<DemoStart> {
       address: rf,
       abi: ringfenceAbi,
       functionName: "createProject",
-      args: ["Riverside Clinic, Block B", people.contractor, people.certifier, 20_000n, 500, DEMO_DEFECTS_SECONDS, DEMO_CLAIM_WINDOW_SECONDS],
+      args: ["Riverside Clinic, Block B (demo)", people.contractor, people.certifier, 20_000n, 500, DEMO_DEFECTS_SECONDS, DEMO_CLAIM_WINDOW_SECONDS],
     },
     { address: TUSD8, abi: erc20Abi, functionName: "approve", args: [rf, maxUint256] },
   ]);
-  txs.push({ label: "Client creates the project", hash: r2[0].hash });
-  txs.push({ label: "Client approves Ringfence to collect certified amounts", hash: r2[1].hash });
+  push("Client creates the project", r2[0].hash);
+  push("Client approves Ringfence to collect certified amounts", r2[1].hash);
   // Read our own project id from our own receipt: concurrent demos can't mix them up.
   const created = parseEventLogs({ abi: ringfenceAbi, logs: r2[0].logs, eventName: "ProjectCreated" })[0];
   if (!created) throw new DemoError("Project creation didn't emit ProjectCreated.", 502);
   const projectId = created.args.projectId;
 
   // Round 3: Halden adds Sparks and Coldline (tier 1).
+  emit({ type: "round", n: 3, label: "Halden signs up its subcontractors" });
   const r3 = await sendBatch(acct("contractor"), [
     { address: rf, abi: ringfenceAbi, functionName: "addPackage", args: [projectId, 0, people.sparks, 100_000n, 500, "Sparks Electrical"] },
     { address: rf, abi: ringfenceAbi, functionName: "addPackage", args: [projectId, 0, people.coldline, 60_000n, 500, "Coldline HVAC"] },
   ]);
-  txs.push({ label: "Halden adds Sparks Electrical (tier 1, $100,000, 5% retention)", hash: r3[0].hash });
-  txs.push({ label: "Halden adds Coldline HVAC (tier 1, $60,000, 5% retention)", hash: r3[1].hash });
+  push("Halden adds Sparks Electrical (tier 1, $100,000, 5% retention)", r3[0].hash);
+  push("Halden adds Coldline HVAC (tier 1, $60,000, 5% retention)", r3[1].hash);
+  emit({ type: "round", n: 4, label: "Sparks signs up its own subcontractor" });
 
   // Round 4: Sparks adds Wireworks under itself (tier 2). Package ids: 0 Halden, 1 Sparks, 2 Coldline, 3 Wireworks.
   const r4 = await sendBatch(acct("sparks"), [
     { address: rf, abi: ringfenceAbi, functionName: "addPackage", args: [projectId, 1, people.wireworks, 40_000n, 300, "Wireworks Ltd"] },
   ]);
-  txs.push({ label: "Sparks adds Wireworks (tier 2, $40,000, 3% retention)", hash: r4[0].hash });
+  push("Sparks adds Wireworks (tier 2, $40,000, 3% retention)", r4[0].hash);
 
-  return { session, projectId: projectId.toString(), personas: people, txs };
+  const result = { session, projectId: projectId.toString(), personas: people, txs };
+  emit({ type: "done", result });
+  return result;
 }
 
 type WriteReq = { address: Address; abi: readonly unknown[]; functionName: string; args?: readonly unknown[]; value?: bigint };

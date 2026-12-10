@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useAccount, useWriteContract } from "wagmi";
 import { maxUint256, type Address, type Hex } from "viem";
@@ -32,6 +32,27 @@ function useMoney(demo: boolean) {
   return (v: bigint) => (demo ? dollars(v) : `${fmt(v)} tUSD8`);
 }
 
+/** Demo projects are recognisable by name, so anyone opening one (a judge, a shared link) sees dollars and company names. */
+export function isDemoProject(name: string): boolean {
+  return /\(demo\)$/.test(name) || name === "Riverside Clinic, Block B";
+}
+
+type Namer = (a: string) => string | undefined;
+const NameCtx = createContext<Namer>(() => undefined);
+
+/** Names for every address on the project, from on-chain state (and the demo cast, for demo projects). */
+function makeNamer(s: ProjectState, demoProject: boolean, demo?: DemoSession): Namer {
+  const m = new Map<string, string>();
+  const put = (a: string, n: string) => m.set(a.toLowerCase(), n);
+  put(s.project.owner, demoProject ? PERSONA_INFO.owner.name : "Client");
+  put(s.project.certifier, demoProject ? PERSONA_INFO.certifier.name : "Certifier");
+  for (const k of s.packages) put(k.payee, k.id === 0 ? (demoProject ? PERSONA_INFO.contractor.name : "Main contractor") : k.name);
+  if (s.project.contractor.toLowerCase() !== s.packages[0]?.payee.toLowerCase()) {
+    put(s.project.contractor, demoProject ? PERSONA_INFO.stepin.name : "Step-in contractor");
+  }
+  return (a: string) => nameOf(demo, a) ?? m.get(a.toLowerCase());
+}
+
 function Tx({ hash, label }: { hash: Hex; label?: string }) {
   const { net } = useNetwork();
   if (!net.hasExplorer) return <span className="mono faint">{label ?? short(hash)}</span>;
@@ -42,9 +63,9 @@ function Tx({ hash, label }: { hash: Hex; label?: string }) {
   );
 }
 
-function Addr({ a, demo }: { a: Address; demo?: DemoSession }) {
+function Addr({ a }: { a: Address; demo?: DemoSession }) {
   const { net } = useNetwork();
-  const name = nameOf(demo, a);
+  const name = useContext(NameCtx)(a);
   const text = name ? `${name}` : short(a);
   if (!net.hasExplorer) return <span title={a}>{text}</span>;
   return (
@@ -219,7 +240,7 @@ function nextStep(s: ProjectState, d: DemoSession): Step {
     return {
       n: 13,
       actor: "owner",
-      title: `Release retention to ${releasable[0].name}`,
+      title: `Release retention to ${releasable[0].id === 0 ? PERSONA_INFO.contractor.name : releasable[0].name}`,
       why: "Anyone can trigger it; the money can only go to the package's own payee.",
       action: { type: "release", packageId: releasable[0].id },
     };
@@ -238,7 +259,9 @@ export function ProjectRoom({ id }: { id: bigint }) {
     refetch();
     refetchTimeline();
   });
-  const money = useMoney(Boolean(demo));
+  const demoProject = Boolean(demo) || (s ? isDemoProject(s.project.name) : false);
+  const money = useMoney(demoProject);
+  const namer = useMemo(() => (s ? makeNamer(s, demoProject, demo) : () => undefined), [s, demoProject, demo]);
 
   if (!net.ringfence) return <div className="card">Ringfence isn&apos;t deployed on {net.label}.</div>;
   if (error) return <div className="card bad">Couldn&apos;t load project #{id.toString()}: {explain(error)}</div>;
@@ -249,10 +272,11 @@ export function ProjectRoom({ id }: { id: bigint }) {
   const owedOut = s.packages.reduce((a, k) => a + k.paid, 0n);
 
   return (
+    <NameCtx.Provider value={namer}>
     <div className="stack">
       <section className="page-head">
         <div>
-          <p className="eyebrow">Project #{id.toString()} · {net.label}{demo ? " · demo" : ""}</p>
+          <p className="eyebrow">Project #{id.toString()} · {net.label}{demoProject ? " · demo, $1 = 0.000001 tUSD8" : ""}</p>
           <h1>{s.project.name}</h1>
           <p className="lede">
             {phase === "building" && "Under construction. Certified money goes straight to every party; retention stays ring-fenced here."}
@@ -268,15 +292,24 @@ export function ProjectRoom({ id }: { id: bigint }) {
       </section>
 
       {demo && <DemoGuide s={s} d={demo} runner={runner} money={money} />}
-      {!demo && <WalletPanel s={s} runner={runner} money={money} />}
+      {!demo && demoProject && (
+        <section className="card info">
+          <h2>A guided demo project</h2>
+          <p className="sub">This project was run by someone else&apos;s demo session, so you can read everything but not act. Start your own run to play every party.</p>
+          <Link className="btn" href="/app/demo">Start my own demo</Link>
+        </section>
+      )}
+      {!demo && !demoProject && <WalletPanel s={s} runner={runner} money={money} />}
 
       {runner.error && <div className="card bad" role="alert">{runner.error}</div>}
 
       <MoneyTree s={s} demo={demo} money={money} />
       <Certificates s={s} money={money} demo={demo} />
       <Retention s={s} money={money} />
+      <AttackLab s={s} />
       <Timeline items={timeline ?? []} demo={demo} money={money} />
     </div>
+    </NameCtx.Provider>
   );
 }
 
@@ -426,7 +459,7 @@ function WalletPanel({ s, runner, money }: { s: ProjectState; runner: Runner; mo
       <section className="card info">
         <h2>Viewing as a visitor</h2>
         <p className="sub">Connect the wallet of a party on this project to see your actions, or try the guided demo with no wallet.</p>
-        <Link className="btn" href="/demo">Try the demo, no wallet</Link>
+        <Link className="btn" href="/app/demo">Try the demo, no wallet</Link>
       </section>
     );
   }
@@ -475,7 +508,7 @@ function WalletPanel({ s, runner, money }: { s: ProjectState; runner: Runner; mo
           : "not a party on this project"}
         {has("contractor") && (
           <>
-            {" "}· Submit certificates and add packages from <Link href={`/p/${pid}/manage`}>Manage</Link>.
+            {" "}· Submit certificates and add packages from <Link href={`/app/p/${pid}/manage`}>Manage</Link>.
           </>
         )}
       </p>
@@ -516,13 +549,14 @@ function MoneyTree({ s, demo, money }: { s: ProjectState; demo?: DemoSession; mo
 }
 
 function PackageCard({ k, s, demo, money }: { k: Package; s: ProjectState; demo?: DemoSession; money: (v: bigint) => string }) {
+  const nameOfPayee = useContext(NameCtx);
   const pctDone = k.contractSum > 0n ? Number((k.certified * 1000n) / k.contractSum) / 10 : 0;
   const tierLabel = k.tier === 0 ? "Main contractor" : `Tier ${k.tier}`;
   return (
     <article className={`pkg tier-${k.tier}`}>
       <header>
-        <span className="chip">{tierLabel}</span>
-        <h3>{k.id === 0 ? (nameOf(demo, k.payee) ?? "Main contractor") : k.name}</h3>
+        <span className="chip tier-chip">{tierLabel}</span>
+        <h3>{k.id === 0 ? (nameOfPayee(k.payee) ?? "Main contractor") : k.name}</h3>
       </header>
       <dl className="pkg-kv">
         <dt>Paid directly</dt>
@@ -542,10 +576,12 @@ function PackageCard({ k, s, demo, money }: { k: Package; s: ProjectState; demo?
       </div>
       <p className="pkg-payee">
         Paid to <Addr a={k.payee} demo={demo} />
-        {k.id === 0 && s.project.contractor.toLowerCase() !== k.payee.toLowerCase() && (
-          <span className="chip warn">replaced by <Addr a={s.project.contractor} demo={demo} /></span>
-        )}
       </p>
+      {k.id === 0 && s.project.contractor.toLowerCase() !== k.payee.toLowerCase() && (
+        <p className="pkg-note">
+          Went bust and was replaced by <Addr a={s.project.contractor} demo={demo} />. Its earned retention still belongs to it.
+        </p>
+      )}
     </article>
   );
 }
@@ -568,6 +604,8 @@ function Certificates({ s, money, demo }: { s: ProjectState; money: (v: bigint) 
 }
 
 function CertificateView({ c, s, money, demo }: { c: Certificate; s: ProjectState; money: (v: bigint) => string; demo?: DemoSession }) {
+  const nameOfPayee = useContext(NameCtx);
+  void demo;
   const tone = c.status === "Paid" ? "good" : c.status === "Rejected" || c.status === "Withdrawn" ? "bad" : "warn";
   return (
     <div className="cert">
@@ -593,7 +631,7 @@ function CertificateView({ c, s, money, demo }: { c: Certificate; s: ProjectStat
               return (
                 <tr key={l.packageId}>
                   <td>
-                    <span className={`indent t${k.tier}`}>{k.id === 0 ? (nameOf(demo, k.payee) ?? "Main contractor") : k.name}</span>
+                    <span className={`indent t${k.tier}`}>{k.id === 0 ? (nameOfPayee(k.payee) ?? "Main contractor") : k.name}</span>
                   </td>
                   <td className="num">{money(l.gross)}</td>
                   <td className="num">{money(c.ownShare[i])}</td>
@@ -655,10 +693,10 @@ function Retention({ s, money }: { s: ProjectState; money: (v: bigint) => string
 
 // ───────────── timeline ─────────────
 
-function describe(i: TimelineItem, s: { money: (v: bigint) => string; demo?: DemoSession }): string {
+function describe(i: TimelineItem, s: { money: (v: bigint) => string; name: Namer }): string {
   const a = i.args as Record<string, unknown>;
   const m = (k: string) => s.money(a[k] as bigint);
-  const who = (k: string) => nameOf(s.demo, a[k] as string) ?? short(a[k] as string);
+  const who = (k: string) => s.name(a[k] as string) ?? short(a[k] as string);
   switch (i.name) {
     case "ProjectCreated":
       return `Project created by ${who("owner")}`;
@@ -697,6 +735,7 @@ function describe(i: TimelineItem, s: { money: (v: bigint) => string; demo?: Dem
 
 function Timeline({ items, demo, money }: { items: TimelineItem[]; demo?: DemoSession; money: (v: bigint) => string }) {
   const rows = useMemo(() => [...items].reverse(), [items]);
+  const name = useContext(NameCtx);
   if (!rows.length) return null;
   return (
     <section className="card">
@@ -705,10 +744,208 @@ function Timeline({ items, demo, money }: { items: TimelineItem[]; demo?: DemoSe
       <ol className="timeline">
         {rows.map((i) => (
           <li key={`${i.hash}-${i.logIndex}`} className={i.name === "Paid" ? "sub-row" : ""}>
-            <span>{describe(i, { money, demo })}</span>
+            <span>{describe(i, { money, name })}</span>
             <Tx hash={i.hash} />
           </li>
         ))}
+      </ol>
+    </section>
+  );
+}
+
+// ───────────── attack lab ─────────────
+
+const STRANGER: Address = "0x5ec0dee8b6ae0ab5c4f9b3e3b3d6b0e5c7cd1b2a";
+
+const WHY: Record<string, string> = {
+  NotOwner: "Only the client can do that.",
+  NotContractor: "Only the current main contractor can do that.",
+  NotCertifier: "Only the independent certifier can do that.",
+  NotPayee: "Only that package's own payee can do that.",
+  OverContractSum: "A package can never be certified for more than its contract sum.",
+  WrongAmount: "The client must pay the exact certified total, not a cent less.",
+  WrongStatus: "That certificate or claim isn't in a state that allows it.",
+  ExceedsRetention: "A claim can't reserve more than that party's own unreserved retention.",
+  NotCompleted: "Nothing can touch retention before practical completion.",
+  DefectsPeriodRunning: "Retention stays locked until the defects period ends.",
+  DefectsPeriodOver: "Claims can only be raised during the defects period.",
+  TooDeep: "Only two tiers below the main contractor; nobody can bolt on a hidden layer.",
+  AlreadyCompleted: "After completion no more certificates or packages can be added.",
+  BadCertificate: "That certificate doesn't exist.",
+  NothingToRelease: "There's nothing left to release.",
+};
+
+interface Attack {
+  key: string;
+  attacker: string;
+  title: string;
+  from: Address;
+  functionName: string;
+  args: readonly unknown[];
+  ifAllowed?: string;
+}
+
+type Outcome = { blocked: boolean; error?: string; args?: string; note?: string };
+
+function attacksFor(s: ProjectState): Attack[] {
+  const pid = s.project.id;
+  const sparks = s.packages.find((k) => k.tier === 1) ?? s.packages[0];
+  const tier2 = s.packages.find((k) => k.tier === 2);
+  const lastCert = s.certificates[s.certificates.length - 1];
+  const free = sparks.retentionHeld - sparks.reserved;
+  const list: Attack[] = [
+    {
+      key: "self-approve",
+      attacker: "Main contractor",
+      title: "approves its own payment certificate",
+      from: s.project.contractor,
+      functionName: "approveCertificate",
+      args: [pid, lastCert?.id ?? 1],
+    },
+    {
+      key: "over-certify",
+      attacker: "Main contractor",
+      title: `certifies ${sparks.name} for more than its contract sum`,
+      from: s.project.contractor,
+      functionName: "submitCertificate",
+      args: [pid, [{ packageId: sparks.id, gross: sparks.contractSum - sparks.certified + 1n }], "0x" + "00".repeat(32)],
+    },
+    {
+      key: "takeover",
+      attacker: "Main contractor",
+      title: "tries to appoint itself, keeping control after it goes bust",
+      from: s.project.contractor,
+      functionName: "replaceContractor",
+      args: [pid, s.project.contractor],
+    },
+    {
+      key: "underpay",
+      attacker: "Client",
+      title: "pays one unit less than the certified total",
+      from: s.project.owner,
+      functionName: "fundCertificate",
+      args: [pid, lastCert?.id ?? 1, (lastCert?.total ?? 1n) - 1n],
+    },
+    {
+      key: "overclaim",
+      attacker: "Client",
+      title: `claims more than ${sparks.name}'s retention`,
+      from: s.project.owner,
+      functionName: "raiseDefect",
+      args: [pid, sparks.id, free + 1n, "0x" + "00".repeat(32)],
+    },
+    {
+      key: "early-release",
+      attacker: "A stranger",
+      title: `releases ${sparks.name}'s retention`,
+      from: STRANGER,
+      functionName: "releaseRetention",
+      args: [pid, sparks.id],
+      ifAllowed: `Allowed after the defects period, and the money can only go to ${sparks.name}, never to the caller.`,
+    },
+    {
+      key: "stranger-rules",
+      attacker: "A stranger",
+      title: "rules on a defect claim",
+      from: STRANGER,
+      functionName: "resolveDefect",
+      args: [pid, Math.max(1, s.project.claimCount), 0n],
+    },
+  ];
+  if (tier2) {
+    list.push({
+      key: "hidden-tier",
+      attacker: tier2.name,
+      title: "adds a hidden tier-3 company to siphon payments",
+      from: tier2.payee,
+      functionName: "addPackage",
+      args: [pid, tier2.id, STRANGER, 1n, 0, "Shell Co"],
+    });
+  }
+  return list;
+}
+
+function AttackLab({ s }: { s: ProjectState }) {
+  const { net } = useNetwork();
+  const client = usePublic();
+  const [results, setResults] = useState<Record<string, Outcome>>({});
+  const [running, setRunning] = useState(false);
+  const attacks = attacksFor(s);
+
+  async function runOne(a: Attack): Promise<Outcome> {
+    try {
+      await client.simulateContract({
+        address: net.ringfence!,
+        abi: ringfenceAbi,
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        functionName: a.functionName as any,
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        args: a.args as any,
+        account: a.from,
+      });
+      return { blocked: false, note: a.ifAllowed ?? "The contract allowed this call." };
+    } catch (e) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const reverted = (e as any)?.walk?.((x: any) => x?.name === "ContractFunctionRevertedError") as any;
+      const name: string | undefined = reverted?.data?.errorName ?? reverted?.reason;
+      if (name) return { blocked: true, error: name, args: reverted?.data?.args?.map(String).join(", ") };
+      return { blocked: true, error: "Reverted", note: explain(e) };
+    }
+  }
+
+  async function runAll() {
+    setRunning(true);
+    const out: Record<string, Outcome> = {};
+    for (const a of attacks) {
+      out[a.key] = await runOne(a);
+      setResults({ ...out });
+    }
+    setRunning(false);
+  }
+
+  return (
+    <section className="card attack-lab">
+      <div className="guide-head">
+        <div>
+          <p className="eyebrow">Attack lab · free, instant, no transaction sent</p>
+          <h2>Try to cheat this project</h2>
+          <p className="sub">
+            Each attack is the real call, simulated against the live contract on {net.label} from the attacker&apos;s own address.
+            What you see is the contract&apos;s own answer.
+          </p>
+        </div>
+        <button className="btn big" onClick={runAll} disabled={running}>
+          {running ? "Attacking…" : Object.keys(results).length ? "Run again" : "Run all attacks"}
+        </button>
+      </div>
+      <ol className="attacks">
+        {attacks.map((a) => {
+          const r = results[a.key];
+          return (
+            <li key={a.key} className={r ? (r.blocked ? "blocked" : "allowed") : ""}>
+              <div>
+                <strong>{a.attacker}</strong> {a.title}
+                <span className="mono faint fn">{a.functionName}()</span>
+              </div>
+              <div className="verdict">
+                {!r && <span className="faint">not run</span>}
+                {r?.blocked && (
+                  <>
+                    <span className="chip good">Blocked</span>
+                    <span className="mono">{r.error}</span>
+                    <span className="why">{r.error && WHY[r.error] ? WHY[r.error] : r.note}</span>
+                  </>
+                )}
+                {r && !r.blocked && (
+                  <>
+                    <span className="chip warn">Allowed</span>
+                    <span className="why">{r.note}</span>
+                  </>
+                )}
+              </div>
+            </li>
+          );
+        })}
       </ol>
     </section>
   );

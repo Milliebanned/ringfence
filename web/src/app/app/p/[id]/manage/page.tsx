@@ -84,7 +84,7 @@ export default function Manage() {
         <div>
           <p className="eyebrow">Project #{id} · manage</p>
           <h1>{s.project.name}</h1>
-          <p className="lede"><Link href={`/p/${id}`}>← Back to the project</Link></p>
+          <p className="lede"><Link href={`/app/p/${id}`}>← Back to the project</Link></p>
         </div>
       </section>
       {!isGc && !myTier1.length && <div className="card">Connect the main contractor&apos;s wallet, or a tier-1 subcontractor&apos;s, to manage this project.</div>}

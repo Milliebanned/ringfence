@@ -49,7 +49,7 @@ export default function NewProject() {
       for (const l of receipt.logs) {
         try {
           const d = decodeEventLog({ abi: ringfenceAbi, data: l.data, topics: l.topics });
-          if (d.eventName === "ProjectCreated") return router.push(`/p/${(d.args as { projectId: bigint }).projectId}`);
+          if (d.eventName === "ProjectCreated") return router.push(`/app/p/${(d.args as { projectId: bigint }).projectId}`);
         } catch {
           // other logs
         }
@@ -80,7 +80,7 @@ export default function NewProject() {
           <p className="sub">No wallet? The guided demo plays every party for you.</p>
           <div className="actions">
             <ConnectButton />
-            <a className="btn ghost" href="/demo">Try the demo instead</a>
+            <a className="btn ghost" href="/app/demo">Try the demo instead</a>
           </div>
         </section>
       ) : (
