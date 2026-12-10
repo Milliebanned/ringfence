@@ -441,3 +441,19 @@ dl.faq dd { margin: 0; color: var(--text-2); line-height: 1.65; }
 .cert-total { font-size: 26px; }
 .countdown { font-size: 40px; }
 .dash-head h1 em, .page-head h1 em { font-family: var(--font-serif), Georgia, serif; font-style: italic; font-weight: 400; color: #ffa53a; }
+.timeline-more { margin-top: 12px; }
+@media (max-width: 640px) {
+  .tree-children { padding-left: 10px; margin-left: 4px; gap: 10px; }
+  .tree-branch { flex-basis: 100%; }
+  .pkg { padding: 12px; }
+  .pkg-kv { font-size: 13px; }
+  .timeline li { flex-direction: column; gap: 2px; }
+  .page-head h1 { font-size: 30px; }
+  .fence-total { min-width: 0; width: 100%; }
+  .guide h2 { font-size: 19px; }
+  .topbar .shell { gap: 8px 14px; }
+  .nav a { padding: 6px 8px; font-size: 14px; }
+  .gh-link span { display: none; }
+}
+.topbar-end { flex-wrap: wrap; justify-content: flex-end; }
+@media (max-width: 640px) { .net-switch { display: none; } }

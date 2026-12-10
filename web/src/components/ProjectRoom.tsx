@@ -734,9 +734,11 @@ function describe(i: TimelineItem, s: { money: (v: bigint) => string; name: Name
 }
 
 function Timeline({ items, demo, money }: { items: TimelineItem[]; demo?: DemoSession; money: (v: bigint) => string }) {
-  const rows = useMemo(() => [...items].reverse(), [items]);
+  const all = useMemo(() => [...items].reverse(), [items]);
   const name = useContext(NameCtx);
-  if (!rows.length) return null;
+  const [showAll, setShowAll] = useState(false);
+  const rows = showAll ? all : all.slice(0, 10);
+  if (!all.length) return null;
   return (
     <section className="card">
       <h2>On-chain record</h2>
@@ -749,6 +751,11 @@ function Timeline({ items, demo, money }: { items: TimelineItem[]; demo?: DemoSe
           </li>
         ))}
       </ol>
+      {all.length > 10 && (
+        <button className="btn ghost small timeline-more" onClick={() => setShowAll(!showAll)}>
+          {showAll ? "Show latest 10" : `Show all ${all.length} events`}
+        </button>
+      )}
     </section>
   );
 }
