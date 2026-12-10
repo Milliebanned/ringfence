@@ -8,7 +8,7 @@ import { WagmiProvider } from "wagmi";
 import { NetworkProvider, useNetwork } from "@/lib/network";
 import { wagmiConfig } from "@/lib/wagmi";
 
-const theme = darkTheme({ accentColor: "#FF9F2E", accentColorForeground: "#1A0F02", borderRadius: "large" });
+const theme = darkTheme({ accentColor: "#F2EEE6", accentColorForeground: "#0F1E1B", borderRadius: "none" });
 
 /** Connect the wallet straight to the network picked in the header, not always the first one. */
 function RainbowKit({ children }: { children: ReactNode }) {
