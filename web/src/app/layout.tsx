@@ -10,8 +10,21 @@ const condensed = Big_Shoulders({ subsets: ["latin"], weight: ["700", "800", "90
 const jetbrains = JetBrains_Mono({ subsets: ["latin"], weight: ["400", "500"], variable: "--font-jetbrains", display: "swap" });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "https://ringfence-ecru.vercel.app"),
   title: { default: "Ringfence: construction payments the contractor can't sit on", template: "%s · Ringfence" },
-  description: "Every party on a building project paid in the same transaction as the client, with retention ring-fenced. On QDay Aevum.",
+  description:
+    "Every party on a building project paid in the same transaction as the client, with retention ring-fenced. Live on QDay Aevum testnet.",
+  openGraph: {
+    type: "website",
+    siteName: "Ringfence",
+    title: "Ringfence: we pay every tier at once",
+    description: "Client, main contractor and every subcontractor paid in one transaction. Retention ring-fenced. Live on QDay Aevum.",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Ringfence: we pay every tier at once",
+    description: "Client, main contractor and every subcontractor paid in one transaction. Retention ring-fenced. Live on QDay Aevum.",
+  },
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

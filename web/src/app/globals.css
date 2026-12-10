@@ -553,3 +553,7 @@ h1, .dash-head h1, .page-head h1 { font-weight: 400; letter-spacing: -0.045em; }
 .tree > .pkg, .tree-branch > .pkg, .tree-children > .tree-children > .pkg { flex: none; }
 .tree-children > .pkg { flex: 1 1 280px; }
 .card.stale { border-color: var(--warn-line); color: var(--warn); padding: 12px 16px; }
+.wallet-form { flex-wrap: wrap; align-items: center; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
+.wallet-form strong { flex-basis: 100%; font-weight: 500; }
+.wallet-form select { font: inherit; padding: 9px 10px; border: 1px solid var(--line-strong); background: transparent; color: var(--text); }
+.wallet-form select option { background: #003a34; }

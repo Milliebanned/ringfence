@@ -24,7 +24,7 @@ console.log("fund test wallets from treasury");
 for (const a of [owner, gc, cert, sparks]) { const h = await W(treasury).sendTransaction({ to: a.address, value: parseEther("0.003"), type: "legacy" }); await pub.waitForTransactionReceipt({ hash: h }); }
 await tx(treasury, { address: TUSD8, abi: erc20, functionName: "transfer", args: [owner.address, 30000n] });
 console.log("wallet-mode project");
-const rc = await tx(owner, { address: RF, abi, functionName: "createProject", args: ["Wallet-mode test", gc.address, cert.address, 10000n, 500, 60n, 60n] });
+const rc = await tx(owner, { address: RF, abi, functionName: "createProject", args: ["Wallet-mode test", gc.address, cert.address, 10000n, 500, 900n, 600n] });
 const pid = rc.logs.map((l) => { try { return decodeEventLog({ abi, data: l.data, topics: l.topics }); } catch { return null; } }).find((d) => d?.eventName === "ProjectCreated").args.projectId;
 console.log("  project", pid);
 await tx(gc, { address: RF, abi, functionName: "addPackage", args: [pid, 0, sparks.address, 20000n, 500, "Test Sparks"] });

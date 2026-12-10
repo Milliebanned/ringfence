@@ -3,7 +3,7 @@
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useAccount, useSignTypedData, useWriteContract } from "wagmi";
-import { maxUint256, type Address, type Hex } from "viem";
+import { isAddress, keccak256, maxUint256, parseUnits, toHex, type Address, type Hex } from "viem";
 import { erc20Abi } from "@aevum-kit/aevum";
 import { useNetwork } from "@/lib/network";
 import { usePublic, useProject, useTimeline, type TimelineItem } from "@/lib/useProject";
@@ -489,8 +489,23 @@ function WalletPanel({ s, runner, money }: { s: ProjectState; runner: Runner; mo
   const roles = rolesOf(s, address);
   const rf = net.ringfence!;
   const pid = s.project.id;
+  const [claimPkg, setClaimPkg] = useState<number>(-1);
+  const [claimAmt, setClaimAmt] = useState("");
+  const [claimNote, setClaimNote] = useState("");
+  const [newGc, setNewGc] = useState("");
 
   const write = async (functionName: string, args: readonly unknown[], address_: Address = rf, abi: readonly unknown[] = ringfenceAbi) => {
+    // Simulate first so a refusal shows the contract's own reason, not "reverted for an unknown reason".
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      await client.simulateContract({ address: address_, abi: abi as any, functionName, args, account: address } as any);
+    } catch (e) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const r = (e as any)?.walk?.((x: any) => x?.name === "ContractFunctionRevertedError") as any;
+      const name: string | undefined = r?.data?.errorName;
+      if (name) throw new Error(WHY[name] ? `${WHY[name]} (${name})` : name);
+      throw e;
+    }
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const hash = await writeContractAsync({ address: address_, abi: abi as any, functionName, args } as any);
     await client.waitForTransactionReceipt({ hash });
@@ -580,13 +595,64 @@ function WalletPanel({ s, runner, money }: { s: ProjectState; runner: Runner; mo
       items.push(btn(`rel${k.id}`, `Release ${money(k.retentionHeld - k.reserved)} to ${k.name}`, async () => [await write("releaseRetention", [pid, k.id])]));
     }
   }
+  for (const c of s.certificates) {
+    if (has("certifier") && (c.status === "Submitted" || c.status === "Approved")) {
+      items.push(btn(`rj${c.id}`, `Reject #${c.id}`, async () => [await write("rejectCertificate", [pid, c.id, keccak256(toHex(`Rejected #${c.id} in Ringfence`))])]));
+    }
+    if (has("contractor") && c.status === "Submitted") {
+      items.push(btn(`wd${c.id}`, `Withdraw #${c.id}`, async () => [await write("withdrawCertificate", [pid, c.id])]));
+    }
+  }
+  for (const c of s.claims) {
+    if (has("certifier") && c.status === "Disputed") {
+      items.push(btn(`rh${c.id}`, `Award half on #${c.id}`, async () => [await write("resolveDefect", [pid, c.id, c.amount / 2n])]));
+    }
+    const start = c.status === "Raised" ? c.raisedAt : c.status === "Disputed" ? c.disputedAt : null;
+    if (start !== null && s.now >= start + s.project.claimWindow) {
+      items.push(btn(`la${c.id}`, `Lapse claim #${c.id} (nobody acted in time)`, async () => [await write("lapseDefect", [pid, c.id])]));
+    }
+  }
+  const claimable = s.packages
+    .filter((k) => k.retentionHeld - k.reserved > 0n)
+    .sort((a, b) => (b.retentionHeld - b.reserved > a.retentionHeld - a.reserved ? 1 : -1));
+  const canClaim = has("owner") && phaseOf(s) === "defects" && claimable.length > 0;
+  const raiseClaim = (e: React.FormEvent) => {
+    e.preventDefault();
+    const k = claimable.find((x) => x.id === claimPkg) ?? claimable[0];
+    let amount: bigint;
+    try {
+      amount = parseUnits(claimAmt || "0", 6);
+    } catch {
+      return;
+    }
+    if (!k || amount <= 0n) return;
+    const free = k.retentionHeld - k.reserved;
+    if (amount > free) {
+      go("claim", async () => {
+        throw new Error(`A claim against ${k.name} can't exceed its unreserved retention, ${money(free)}.`);
+      });
+      return;
+    }
+    go("claim", async () => [await write("raiseDefect", [pid, k.id, amount, keccak256(toHex(claimNote || "Defect claim"))])]);
+  };
+  const replace = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isAddress(newGc)) return;
+    go("replace", async () => [await write("replaceContractor", [pid, newGc as Address])]);
+  };
   return (
     <section className="card">
       <h2>Your actions</h2>
       <p className="sub">
         You are:{" "}
         {roles.length
-          ? roles.map((r) => (r.role === "payee" ? `payee of ${r.packages.map((i) => s.packages[i].name).join(", ")}` : r.role)).join(" · ")
+          ? roles
+              .map((r) =>
+                r.role === "payee"
+                  ? `payee of ${r.packages.map((i) => s.packages[i].name).join(", ")}`
+                  : ({ owner: "the client", contractor: "the main contractor", certifier: "the certifier" } as Record<string, string>)[r.role] ?? r.role,
+              )
+              .join(" · ")
           : "not a party on this project"}
         {has("contractor") && (
           <>
@@ -595,6 +661,28 @@ function WalletPanel({ s, runner, money }: { s: ProjectState; runner: Runner; mo
         )}
       </p>
       <div className="actions">{items.length ? items : <span className="sub">Nothing to do right now.</span>}</div>
+      {canClaim && (
+        <form className="inline-form wallet-form" onSubmit={raiseClaim}>
+          <strong>Raise a defect claim</strong>
+          <select value={claimPkg} onChange={(e) => setClaimPkg(Number(e.target.value))} aria-label="Against">
+            {claimable.map((k) => (
+              <option key={k.id} value={k.id}>
+                {k.name} (up to {money(k.retentionHeld - k.reserved)})
+              </option>
+            ))}
+          </select>
+          <input value={claimAmt} onChange={(e) => setClaimAmt(e.target.value)} placeholder="Amount, tUSD8" inputMode="decimal" aria-label="Amount" />
+          <input value={claimNote} onChange={(e) => setClaimNote(e.target.value)} placeholder="What's wrong (hashed on chain)" aria-label="Note" />
+          <button className="btn small" disabled={Boolean(runner.busy)}>{runner.busy === "claim" ? "Confirm in wallet…" : "Raise claim"}</button>
+        </form>
+      )}
+      {has("owner") && (
+        <form className="inline-form wallet-form" onSubmit={replace}>
+          <strong>Main contractor gone bust?</strong>
+          <input value={newGc} onChange={(e) => setNewGc(e.target.value)} placeholder="Step-in contractor's address 0x…" aria-label="New contractor" />
+          <button className="btn small ghost" disabled={Boolean(runner.busy) || !isAddress(newGc)}>{runner.busy === "replace" ? "Confirm in wallet…" : "Appoint step-in contractor"}</button>
+        </form>
+      )}
       {runner.last.length > 0 && <p className="sub">Last: {runner.last.map((h) => <Tx key={h} hash={h} />)}</p>}
     </section>
   );
