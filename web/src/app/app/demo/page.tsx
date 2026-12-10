@@ -5,7 +5,10 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import type { Hex } from "viem";
 import { useNetwork } from "@/lib/network";
-import { loadDemos, saveDemo, type DemoSession } from "@/lib/demo-client";
+import { demoAct, loadDemos, saveDemo, type DemoSession } from "@/lib/demo-client";
+
+/** Abort the setup if Aevum sends nothing for this long (a normal round confirms in 5–40 s). */
+const QUIET_MS = 75_000;
 
 const CAST = [
   { name: "Riverside Health Trust", role: "Client", note: "pays each approved certificate" },
@@ -46,8 +49,20 @@ export default function DemoPage() {
     setBusy(true);
     setRows([]);
     setError(null);
+    // Starting over: hand back what this browser's unfinished demos paid out, so the shared treasury lasts.
+    for (const d of loadDemos().filter((x) => x.network === net.key).slice(0, 3)) {
+      demoAct(d, { type: "abandon" }).catch(() => {});
+    }
+    // If Aevum goes quiet for too long, stop waiting and say so, rather than spin forever.
+    const ctrl = new AbortController();
+    let quiet: ReturnType<typeof setTimeout> | undefined;
+    const arm = () => {
+      clearTimeout(quiet);
+      quiet = setTimeout(() => ctrl.abort(), QUIET_MS);
+    };
     try {
-      const r = await fetch("/api/demo/start", { method: "POST" });
+      arm();
+      const r = await fetch("/api/demo/start", { method: "POST", signal: ctrl.signal });
       if (!r.body) throw new Error(`Request failed (${r.status})`);
       const reader = r.body.getReader();
       const dec = new TextDecoder();
@@ -55,6 +70,7 @@ export default function DemoPage() {
       for (;;) {
         const { value, done } = await reader.read();
         if (done) break;
+        arm();
         buf += dec.decode(value, { stream: true });
         let i;
         while ((i = buf.indexOf("\n")) >= 0) {
@@ -66,6 +82,7 @@ export default function DemoPage() {
           if (e.type === "tx") setRows((x) => [...x, { kind: "tx", label: e.label, hash: e.hash }]);
           if (e.type === "error") throw new Error(e.error);
           if (e.type === "done") {
+            clearTimeout(quiet);
             const d: DemoSession = { ...e.result, network: net.key };
             saveDemo(d);
             router.push(`/app/p/${d.projectId}`);
@@ -75,7 +92,14 @@ export default function DemoPage() {
       }
       throw new Error("The setup stopped before finishing. Please try again.");
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      clearTimeout(quiet);
+      setError(
+        ctrl.signal.aborted
+          ? `Aevum testnet hasn't answered for ${QUIET_MS / 1000} seconds. The public RPC is slow right now; please press Start again.`
+          : e instanceof Error
+            ? e.message
+            : String(e),
+      );
       setBusy(false);
     }
   }
@@ -86,10 +110,11 @@ export default function DemoPage() {
     <main className="shell">
       <section className="dash-head">
         <p className="eyebrow">Guided demo · no wallet · {net.label}</p>
-        <h1>Run a hospital extension in three minutes</h1>
+        <h1>Run a hospital extension, start to finish</h1>
         <p className="lede">
           You play every party. Each button you press sends a real transaction to {net.label}; the page shows the money moving
-          and links every step to the block explorer.
+          and links every step to the block explorer. The key moment, one payment paying four companies, is step 3, a few minutes
+          in. The whole story, including a two-minute defects period, takes about ten minutes.
         </p>
       </section>
 
@@ -127,7 +152,7 @@ export default function DemoPage() {
           <div>
             <h2>{busy ? "Building your project on chain…" : "Ready when you are"}</h2>
             <p className="sub">
-              Setup sends seven transactions in four rounds (about a minute on Aevum). Demo amounts are scaled 1 : 1,000,000, so
+              Setup sends six transactions in four rounds (about a minute on Aevum). Demo amounts are scaled 1 : 1,000,000, so
               $46,000 is 0.046 tUSD8.
             </p>
           </div>

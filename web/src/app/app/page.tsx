@@ -59,7 +59,7 @@ export default function Dashboard() {
 
       <section className="entry-grid">
         <Link href="/app/demo" className="entry entry-primary">
-          <span className="entry-badge">Recommended · 3 minutes · no wallet</span>
+          <span className="entry-badge">Recommended · about 10 minutes · no wallet</span>
           <h2>Guided demo</h2>
           <p>
             A hospital extension with a client, a main contractor, a certifier and three subcontractors two tiers deep. Watch one

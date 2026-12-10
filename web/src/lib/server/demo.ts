@@ -52,7 +52,9 @@ const GAS_SCALE = BigInt(Math.max(1, Math.round(Number(process.env.DEMO_GAS_SCAL
 // At ~1 gwei a demo party spends well under 0.001 tQDAY; the client sends the most transactions.
 const GAS_PER_PERSONA = parseEther("0.0015") * GAS_SCALE;
 const OWNER_GAS = parseEther("0.004") * GAS_SCALE;
-const OWNER_TUSD8 = 120_000n; // 0.12 tUSD8 ≈ $120,000 at demo scale: enough for two certificates
+// The client is funded just before each payment (not up front), so an abandoned demo strands almost nothing.
+// A new demo needs the treasury to hold at least this much: both certificates ($46,000 + $52,000 at demo scale).
+const MIN_TREASURY_TUSD8 = 100_000n;
 
 const multicall3Abi = parseAbi([
   "struct Call3Value { address target; bool allowFailure; uint256 value; bytes callData; }",
@@ -207,12 +209,13 @@ export async function startDemo(emit: (e: DemoEvent) => void = () => {}): Promis
     emit({ type: "tx", label, hash });
   };
 
+  emit({ type: "round", n: 0, label: "Checking the demo treasury" });
   const [gasBal, tokBal] = await Promise.all([
     pub.getBalance({ address: t.address }),
     pub.readContract({ address: TUSD8, abi: erc20Abi, functionName: "balanceOf", args: [t.address] }),
   ]);
   const gasNeeded = GAS_PER_PERSONA * BigInt(PERSONAS.length - 1) + OWNER_GAS + parseEther("0.002");
-  if (gasBal < gasNeeded || tokBal < OWNER_TUSD8) {
+  if (gasBal < gasNeeded || tokBal < MIN_TREASURY_TUSD8) {
     throw new DemoError("The demo treasury is empty right now. Connect a wallet instead, or try again later.", 503);
   }
 
@@ -226,14 +229,12 @@ export async function startDemo(emit: (e: DemoEvent) => void = () => {}): Promis
   }));
   const value = calls.reduce((s, c) => s + c.value, 0n);
 
-  // Round 1: gas for all 7 parties (one Multicall3 transaction) + the client's tUSD8.
+  // Round 1: gas for all 7 parties (one Multicall3 transaction). The client's tUSD8 arrives when it pays.
   emit({ type: "round", n: 1, label: "Funding the seven demo parties" });
   const r1 = await sendBatch(t, [
     { address: MULTICALL3, abi: multicall3Abi, functionName: "aggregate3Value", args: [calls], value },
-    { address: TUSD8, abi: erc20Abi, functionName: "transfer", args: [people.owner, OWNER_TUSD8] },
   ]);
   push("Treasury tops up gas for 7 demo parties", r1[0].hash);
-  push("Treasury funds the client with 0.12 tUSD8 (≈ $120,000 at demo scale)", r1[1].hash);
   emit({ type: "round", n: 2, label: "The client creates the project" });
 
   // Round 2: the client creates the project (Halden's own package: $20,000, 5% retention)
@@ -331,7 +332,8 @@ export type DemoAction =
   | { type: "resolve"; claimId: number; award: string }
   | { type: "lapse"; claimId: number }
   | { type: "release"; packageId: number }
-  | { type: "sweep" };
+  | { type: "sweep" }
+  | { type: "abandon" };
 
 /** The two certificates of the demo story. Package ids: 0 Halden, 1 Sparks, 2 Coldline, 3 Wireworks. */
 const PERIODS: Record<1 | 2, { packageId: number; gross: bigint }[]> = {
@@ -408,7 +410,15 @@ export async function act(session: string, projectId: bigint, action: DemoAction
       };
     case "fund": {
       const [c] = await pub.readContract({ ...R, functionName: "getCertificate", args: [projectId, action.certId] });
-      return { hashes: [await send(acct("owner"), { ...R, functionName: "fundCertificate", args: [projectId, action.certId, c.total] })] };
+      if (Number(c.status) !== 2) throw new DemoError("That certificate isn't approved and unpaid.", 409);
+      // Just-in-time: the treasury sends the client exactly what this certificate needs, then the client pays.
+      const hashes: Hex[] = [];
+      const have = await pub.readContract({ address: TUSD8, abi: erc20Abi, functionName: "balanceOf", args: [people.owner] });
+      if (have < c.total) {
+        hashes.push(await send(treasury(), { address: TUSD8, abi: erc20Abi, functionName: "transfer", args: [people.owner, c.total - have] }));
+      }
+      hashes.push(await send(acct("owner"), { ...R, functionName: "fundCertificate", args: [projectId, action.certId, c.total] }));
+      return { hashes };
     }
     case "bust": {
       // Halden goes bust: its wallet is emptied to creditors and the client brings in Northgate.
@@ -454,10 +464,14 @@ export async function act(session: string, projectId: bigint, action: DemoAction
     case "release":
       // Anyone may release; the owner persona pays the gas so the subcontractor doesn't have to.
       return { hashes: [await send(acct("owner"), { ...R, functionName: "releaseRetention", args: [projectId, action.packageId] })] };
-    case "sweep": {
-      // Once every party has been paid in full, return each demo wallet's test tUSD8 to the treasury.
-      const pkgs = await pub.readContract({ ...R, functionName: "getPackages", args: [projectId] });
-      if (pkgs.some((k) => k.retentionHeld > 0n)) throw new DemoError("Retention is still held; finish the story first.", 409);
+    case "sweep":
+    case "abandon": {
+      // sweep: once every party has been paid in full, return each demo wallet's test tUSD8 to the treasury.
+      // abandon: the visitor started a new demo; return whatever this unfinished one paid out (retention stays in the contract).
+      if (action.type === "sweep") {
+        const pkgs = await pub.readContract({ ...R, functionName: "getPackages", args: [projectId] });
+        if (pkgs.some((k) => k.retentionHeld > 0n)) throw new DemoError("Retention is still held; finish the story first.", 409);
+      }
       const t = treasury().address;
       const sends = await Promise.all(
         PERSONAS.map(async (p) => {

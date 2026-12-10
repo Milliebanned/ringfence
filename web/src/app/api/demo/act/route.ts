@@ -6,7 +6,7 @@ export const runtime = "nodejs";
 export const maxDuration = 120;
 
 const TYPES = new Set([
-  "submit", "approve", "reject", "fund", "bust", "complete", "raise", "accept", "dispute", "resolve", "lapse", "release", "sweep",
+  "submit", "approve", "reject", "fund", "bust", "complete", "raise", "accept", "dispute", "resolve", "lapse", "release", "sweep", "abandon",
 ]);
 
 /** Perform one demo action as the right party. The session may only act on the project it created. */
